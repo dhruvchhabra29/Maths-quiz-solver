@@ -9,7 +9,8 @@ from uuid import UUID
 
 from app.core.database import get_db
 from app.core.permissions import CurrentUser, Permission, get_current_user, require_permission
-from app.models import Poster, PosterMode, PosterTemplate, Campaign, CampaignStatus
+from app.models import Poster, Question, PosterMode, PosterTemplate, Campaign, CampaignStatus
+from app.services.poster_generator import PosterGenerator
 from app.schemas import (
     PosterCreate,
     PosterUpdate,
@@ -130,21 +131,43 @@ async def update_poster(
     return PosterResponse.model_validate(poster)
 
 
-@router.post("/{poster_id}/export", summary="Export poster")
+@router.post("/{poster_id}/export", response_model=PosterResponse, summary="Export poster")
 async def export_poster(
     poster_id: UUID,
     export_request: PosterExportRequest,
     current_user: CurrentUser = Depends(require_permission(Permission.EXPORT_POSTERS)),
     db: AsyncSession = Depends(get_db),
 ):
-    """Export poster in specified format. Implementation in services/poster_generator.py"""
+    """Export a poster to PDF/PNG using services/poster_generator.py."""
     result = await db.execute(select(Poster).where(Poster.id == poster_id))
     poster = result.scalar_one_or_none()
 
     if not poster:
         raise HTTPException(status_code=404, detail="Poster not found")
 
-    raise HTTPException(status_code=501, detail="Not implemented - see services/poster_generator.py")
+    if current_user.role.value != "super_admin" and poster.generated_by != UUID(current_user.id):
+        raise HTTPException(status_code=403, detail="Not authorized")
+
+    # Verify the campaign still exists
+    campaign_result = await db.execute(select(Campaign).where(Campaign.id == poster.campaign_id))
+    campaign = campaign_result.scalar_one_or_none()
+    if not campaign:
+        raise HTTPException(status_code=404, detail="Campaign not found")
+
+    questions_result = await db.execute(
+        select(Question).where(Question.campaign_id == poster.campaign_id).order_by(Question.question_number)
+    )
+    questions = questions_result.scalars().all()
+
+    generator = PosterGenerator()
+    results = generator.generate_poster(poster, campaign, questions)
+
+    poster.latex_source = results.get("latex")
+    poster.pdf_path = results.get("pdf_path")
+    poster.png_path = results.get("png_path")
+    await db.commit()
+
+    return PosterResponse.model_validate(poster)
 
 
 @router.delete("/{poster_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Delete poster")

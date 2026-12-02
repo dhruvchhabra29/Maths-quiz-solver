@@ -105,6 +105,7 @@ class Settings(BaseSettings):
     RATE_LIMIT_WINDOW_SECONDS: int = 60
 
     CORS_ORIGINS: str = "http://localhost:3000,http://127.0.0.1:3000"
+    CORS_ALLOW_CREDENTIALS: bool = True
 
     @field_validator("CORS_ORIGINS")
     @classmethod
@@ -159,11 +160,14 @@ class Settings(BaseSettings):
 
     @property
     def cors_origins_list(self) -> List[str]:
-        return self.parse_cors_origins(self.CORS_ORIGINS)
+        # CORS_ORIGENS is already parsed to a list by the field validator
+        return self.CORS_ORIGINS
 
     @property
     def allowed_email_domains(self) -> List[str]:
-        return self.parse_domain_allowlist(self.EMAIL_VERIFICATION_DOMAIN_ALLOWLIST)
+        # EMAIL_VERIFICATION_DOMAIN_ALLOWLIST is already parsed to a list
+        # by the field validator
+        return self.EMAIL_VERIFICATION_DOMAIN_ALLOWLIST
 
 
 @lru_cache

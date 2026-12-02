@@ -7,6 +7,7 @@ from sqlalchemy import select, func
 from uuid import UUID
 
 from app.core.config import get_settings
+from app.services.ai.orchestrator import AIOrchestrator
 from app.core.database import get_db
 from app.core.permissions import CurrentUser, Permission, get_current_user, require_permission
 from app.models import AIRequest, AIProvider, AIRequestStatus, SystemSetting
@@ -128,8 +129,18 @@ async def test_ai_provider(
     current_user: CurrentUser = Depends(require_permission(Permission.MANAGE_AI_PROVIDERS)),
     db: AsyncSession = Depends(get_db),
 ):
-    """Test AI provider connection. Implementation in services/ai/"""
-    raise HTTPException(status_code=501, detail="Not implemented - see services/ai/")
+    """Test the AI provider connection (OpenRouter primary, Anthropic fallback)."""
+    orchestrator = AIOrchestrator(db)
+    result = await orchestrator.test_provider(AIProvider(request.provider), request.model)
+
+    return AITestResponse(
+        success=result["success"],
+        provider=AIProvider(result["provider"]),
+        model=result.get("model", request.model or ""),
+        response_time_ms=result.get("response_time_ms", 0),
+        error=result.get("error"),
+        test_response=None,
+    )
 
 
 @router.get("/usage", response_model=list[AIUsageStats], summary="Get AI usage statistics")

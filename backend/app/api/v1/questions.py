@@ -9,7 +9,9 @@ from uuid import UUID
 
 from app.core.database import get_db
 from app.core.permissions import CurrentUser, Permission, get_current_user, require_permission
-from app.models import Question, QuestionStatus, QuestionType, AnswerType, Campaign, CampaignStatus, QuestionVersion
+from app.models import Question, QuestionStatus, QuestionType, AnswerType, Campaign, CampaignStatus, QuestionVersion, AIProvider
+from app.services.math_validator import MathValidator
+from app.services.puzzle_generator import PuzzleGeneratorService, seed_default_data
 from app.schemas import (
     QuestionCreate,
     QuestionUpdate,
@@ -314,8 +316,32 @@ async def generate_questions(
     current_user: CurrentUser = Depends(require_permission(Permission.GENERATE_QUESTIONS)),
     db: AsyncSession = Depends(get_db),
 ):
-    """Generate questions using AI. Implementation in services/puzzle_generator.py"""
-    raise HTTPException(status_code=501, detail="Not implemented - see services/puzzle_generator.py")
+    """Generate questions using AI (OpenRouter primary, Anthropic fallback).
+
+    The generation is orchestrated by services/puzzle_generator.py, which
+    validates every question deterministically with services/math_validator.py
+    before persisting it to the database.
+    """
+    # Verify campaign exists and user has access
+    campaign_result = await db.execute(select(Campaign).where(Campaign.id == request.campaign_id))
+    campaign = campaign_result.scalar_one_or_none()
+
+    if not campaign:
+        raise HTTPException(status_code=404, detail="Campaign not found")
+
+    if current_user.role.value != "super_admin" and campaign.creator_id != UUID(current_user.id):
+        raise HTTPException(status_code=403, detail="Not authorized")
+
+    generator = PuzzleGeneratorService(db)
+    result = await generator.generate_for_campaign(campaign, UUID(current_user.id))
+
+    return QuestionGenerationResponse(
+        questions=[QuestionResponse.model_validate(q) for q in result["questions"]],
+        ai_request_id=UUID(result["ai_request_id"]),
+        provider_used=AIProvider(result["provider_used"]),
+        model_used=result["model_used"],
+        validation_results=result["validation_results"],
+    )
 
 
 @router.post("/validate", response_model=List[ValidationResult], summary="Validate question mathematically")
@@ -324,9 +350,19 @@ async def validate_question(
     current_user: CurrentUser = Depends(require_permission(Permission.GENERATE_QUESTIONS)),
     db: AsyncSession = Depends(get_db),
 ):
-    """Validate a question mathematically. Implementation in services/math_validator.py"""
-    raise HTTPException(status_code=501, detail="Not implemented - see services/math_validator.py")
+    """Validate a question mathematically (deterministic checks)."""
+    question = request.model_dump()
+    if not isinstance(question.get("question_data"), dict):
+        question["question_data"] = {}
+    validator = MathValidator()
+    return [validator.validate_question(question)]
 
 
-# Import func for timestamps
-from sqlalchemy import func
+@router.post("/seed-default-data", summary="Seed default themes and poster templates (admin)")
+async def seed_default_data_endpoint(
+    current_user: CurrentUser = Depends(require_permission(Permission.CREATE_CAMPAIGN)),
+    db: AsyncSession = Depends(get_db),
+):
+    """Insert the default system themes and poster templates if absent."""
+    seeded = await seed_default_data(db)
+    return {"seeded": seeded}

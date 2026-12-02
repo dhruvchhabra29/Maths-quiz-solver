@@ -613,6 +613,7 @@ class SubmissionAnswerRequest(BaseSchema):
 
 class SubmissionCreate(BaseSchema):
     campaign_token: str
+    email: str
     answers: List[SubmissionAnswerRequest]
     time_taken_seconds: Optional[int] = None
 

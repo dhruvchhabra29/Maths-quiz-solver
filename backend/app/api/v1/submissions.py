@@ -2,7 +2,7 @@
 ThemeMath Backend - Submissions API Routes
 """
 from typing import Optional, List
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+from fastapi import APIRouter, Depends, HTTPException, status, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from uuid import UUID
@@ -30,6 +30,7 @@ from app.schemas import (
     SubmissionAnswerRequest,
     PaginationParams,
 )
+from app.services.submission_service import create_submission
 
 router = APIRouter()
 
@@ -37,34 +38,42 @@ router = APIRouter()
 @router.post("", response_model=SubmissionResponse, status_code=status.HTTP_201_CREATED, summary="Submit answers")
 async def submit_answers(
     submission_data: SubmissionCreate,
+    request: Request,
     db: AsyncSession = Depends(get_db),
 ):
-    """Submit student answers for a campaign."""
-    # Validate QR token
-    qr_result = await db.execute(
-        select(QRToken, Campaign)
-        .join(Campaign, QRToken.campaign_id == Campaign.id)
-        .where(QRToken.token == submission_data.campaign_token)
+    """Submit student answers for a campaign.
+
+    Verifies the QR token, the campaign and the submission deadline, then
+    persists the submission against a verified student record.
+    """
+    # Validate QR token + campaign + deadline (delegated)
+    submission = await create_submission(
+        db,
+        token=submission_data.campaign_token,
+        answers_payload=[
+            {"question_id": str(answer.question_id), "answer": answer.answer}
+            for answer in submission_data.answers
+        ],
+        student_email=submission_data.email,
+        ip_address=request.client.host if request.client else None,
+        user_agent=request.headers.get("user-agent"),
     )
-    qr_row = qr_result.first()
 
-    if not qr_row:
-        raise HTTPException(status_code=404, detail="Invalid campaign token")
-
-    qr_token, campaign = qr_row
-
-    if not qr_token.is_active or campaign.status != CampaignStatus.PUBLISHED:
-        raise HTTPException(status_code=403, detail="Campaign not accepting submissions")
-
-    # Check deadline
-    if campaign.submission_deadline and campaign.submission_deadline < func.now():
-        raise HTTPException(status_code=403, detail="Submission deadline has passed")
-
-    # Find student by email from verified session
-    # In a real implementation, this would come from a verified session/token
-    # For now, we'll require email in the submission
-    # TODO: Implement proper student session management
-    raise HTTPException(status_code=501, detail="Student session management not implemented - see services/submission_service.py")
+    return SubmissionResponse(
+        id=submission.id,
+        campaign_id=submission.campaign_id,
+        campaign_title=submission.campaign.title,
+        student_id=submission.student_id,
+        attempt_number=submission.attempt_number,
+        status=submission.status,
+        score=None,
+        max_score=None,
+        percentage=None,
+        submitted_at=submission.submitted_at,
+        evaluated_at=None,
+        time_taken_seconds=submission_data.time_taken_seconds,
+        answers=[],
+    )
 
 
 @router.get("/campaign/{campaign_id}", response_model=SubmissionListResponse, summary="List submissions for campaign (admin)")
