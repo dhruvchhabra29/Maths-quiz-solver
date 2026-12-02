@@ -263,4 +263,38 @@ For issues and feature requests, please use the [GitHub Issues](https://github.c
 
 ---
 
+## Screenshots
+
+### Administrator Dashboard
+![Admin Dashboard](docs/screenshots/admin-dashboard.png)
+*Campaign overview with real-time statistics and quick actions*
+
+### Campaign Creation Wizard
+![Campaign Creation](docs/screenshots/campaign-creation.png)
+*Multi-step campaign configuration with theme, categories, and difficulty selection*
+
+### AI Question Generation
+![Question Generation](docs/screenshots/question-generation.png)
+*AI-powered themed question generation with mathematical validation*
+
+### Question Review Interface
+![Question Review](docs/screenshots/question-review.png)
+*Review, edit, approve, or regenerate individual questions*
+
+### Poster Studio
+![Poster Studio](docs/screenshots/poster-studio.png)
+*Visual poster designer with live preview and multiple export formats*
+
+### Student Submission Portal
+![Student Portal](docs/screenshots/student-portal.png)
+*Mobile-first interface for students to solve and submit answers*
+
+### Analytics & Leaderboard
+![Analytics](docs/screenshots/analytics.png)
+*Participation trends, question-wise correctness, and campaign leaderboards*
+
+> **Note**: Screenshots will be added once the application is deployed. Run the application locally to see the actual UI.
+
+---
+
 **Built for university mathematics education** 🎓
