@@ -1,0 +1,25 @@
+[Unit]
+Description=ThemeMath Web Server
+After=network.target
+
+[Service]
+Type=exec
+User=thememath
+Group=thememath
+WorkingDirectory=/opt/thememath/frontend
+Environment=PATH=/usr/bin:/usr/local/bin
+ExecStart=/usr/bin/npm run start
+Restart=on-failure
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+# Security hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/opt/thememath/frontend/.next
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

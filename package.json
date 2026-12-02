@@ -1,0 +1,37 @@
+{
+  "name": "thememath",
+  "version": "2.0.0",
+  "description": "AI-Powered Themed Mathematics Puzzle & Competition Platform",
+  "main": "backend/app/main.py",
+  "scripts": {
+    "install:backend": "cd backend && pip install -r requirements.txt",
+    "install:frontend": "cd frontend && npm install",
+    "dev:backend": "cd backend && uvicorn app.main:app --reload",
+    "dev:frontend": "cd frontend && npm run dev",
+    "build:frontend": "cd frontend && npm run build",
+    "test:backend": "cd backend && pytest",
+    "test:frontend": "cd frontend && npm test",
+    "lint:backend": "cd backend && ruff check .",
+    "lint:frontend": "cd frontend && npm run lint",
+    "db:migrate": "cd backend && alembic upgrade head",
+    "db:revision": "cd backend && alembic revision --autogenerate -m",
+    "deploy": "./deployment/install.sh"
+  },
+  "keywords": [
+    "mathematics",
+    "education",
+    "ai",
+    "competition",
+    "university"
+  ],
+  "author": "Dhruv Chhabra",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/dhruvchhabra29/Maths-quiz-solver.git"
+  },
+  "bugs": {
+    "url": "https://github.com/dhruvchhabra29/Maths-quiz-solver/issues"
+  },
+  "homepage": "https://github.com/dhruvchhabra29/Maths-quiz-solver#readme"
+}
