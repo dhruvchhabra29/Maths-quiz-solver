@@ -12,7 +12,7 @@ from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from app.core.config import get_settings
-from app.models import Poster, PosterMode, PosterTemplate, Campaign, Question, QuestionStatus
+from app.models import Poster, PosterMode, PosterTemplate, Campaign, Question, QuestionStatus, QuestionType
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -78,7 +78,7 @@ class PosterGenerator:
         poster: Poster,
         campaign: Campaign,
         questions: List[Question],
-        qr_code_path: Optional[str],
+        qr_code_path: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Build template context."""
         # Filter questions based on poster mode
@@ -98,7 +98,28 @@ class PosterGenerator:
                 "marks": q.marks,
                 "difficulty": q.difficulty,
                 "category": q.category,
+                "puzzle_type": q.question_type.value if q.question_type else "question",
+                "puzzle_preview": self._generate_puzzle_preview_latex(q),
             })
+
+        # Get web-sourced background image
+        background_image_url = None
+        background_attribution = None
+        if poster.background_image_id:
+            from app.services.web_image_service import WebImageService
+            # Note: In production, would fetch from DB
+            pass
+
+        # QR code placement config
+        qr_corner = poster.qr_corner or "bottom-right"
+        qr_size_percent = poster.qr_size_percent or 15.0
+        qr_margin_percent = poster.qr_margin_percent or 2.0
+        qr_design = poster.qr_design or {}
+
+        # Puzzle preview data
+        puzzle_preview_data = None
+        if poster.show_puzzle_preview and poster.puzzle_preview_data:
+            puzzle_preview_data = poster.puzzle_preview_data
 
         context = {
             "poster": poster,
@@ -113,6 +134,15 @@ class PosterGenerator:
             "print_size": poster.print_size.value,
             "custom_width": poster.custom_width_mm,
             "custom_height": poster.custom_height_mm,
+            # New fields
+            "qr_corner": qr_corner,
+            "qr_size_percent": qr_size_percent,
+            "qr_margin_percent": qr_margin_percent,
+            "qr_design": qr_design,
+            "background_image_url": background_image_url,
+            "background_attribution": poster.background_attribution,
+            "puzzle_preview_data": puzzle_preview_data,
+            "show_puzzle_preview": poster.show_puzzle_preview,
         }
 
         return context
@@ -229,6 +259,106 @@ class PosterGenerator:
         for char, replacement in replacements.items():
             text = text.replace(char, replacement)
         return text
+
+    def _generate_puzzle_preview_latex(self, question: Question) -> str:
+        """Generate LaTeX preview for puzzle on poster."""
+        if not question.question_type:
+            return ""
+
+        ptype = question.question_type
+
+        if ptype == QuestionType.SUDOKU:
+            return self._sudoku_preview_latex(question)
+        elif ptype == QuestionType.MAGIC_SQUARE:
+            return self._magic_square_preview_latex(question)
+        elif ptype == QuestionType.KENKEN:
+            return self._kenken_preview_latex(question)
+        elif ptype == QuestionType.LOGIC_GRID:
+            return self._logic_grid_preview_latex(question)
+        elif ptype == QuestionType.NONOGRAM:
+            return self._nonogram_preview_latex(question)
+        elif ptype == QuestionType.MATH_RIDDLE:
+            return self._math_riddle_preview_latex(question)
+        else:
+            # Generic fallback
+            return f"\\textit{{{self._escape_latex(question.question_text[:100])}}}"
+
+    def _sudoku_preview_latex(self, question: Question) -> str:
+        """Generate mini Sudoku preview for poster."""
+        grid = question.question_data.get("grid", [])
+        if not grid:
+            return ""
+
+        size = len(grid)
+        cell_size = "8pt"
+        latex = r"\begin{tabular}{" + "|c" * size + "|}" + "\n"
+        latex += r"\hline" + "\n"
+
+        for i, row in enumerate(grid):
+            cells = []
+            for j, val in enumerate(row):
+                if val == 0:
+                    cells.append(r"\cellcolor{gray!20}")
+                else:
+                    cells.append(str(val))
+            latex += " & ".join(cells) + r" \\" + "\n"
+            latex += r"\hline" + "\n"
+
+        latex += r"\end{tabular}"
+        theme = getattr(question, 'theme_adaptation', {}).get('theme', 'Theme')
+        return f"""
+\\begin{{center}}
+\\small {theme} Sudoku Preview ({size}x{size})
+\\vspace{{0.2cm}}
+{latex}
+\\end{{center}}
+"""
+
+    def _magic_square_preview_latex(self, question: Question) -> str:
+        """Generate magic square preview."""
+        grid = question.question_data.get("grid", [])
+        if not grid:
+            return ""
+
+        size = len(grid)
+        cell_size = "10pt"
+        latex = r"\begin{tabular}{" + "|c" * size + "|}" + "\n"
+        latex += r"\hline" + "\n"
+
+        for row in grid:
+            cells = [str(val) if val != 0 else r"\cellcolor{gray!20}" for val in row]
+            latex += " & ".join(cells) + r" \\" + "\n"
+            latex += r"\hline" + "\n"
+
+        latex += r"\end{tabular}"
+        magic_constant = question.question_data.get("magic_constant", "?")
+        return f"""
+\\begin{{center}}
+\\small Magic Square Preview (Sum = {magic_constant})
+\\vspace{{0.2cm}}
+{latex}
+\\end{{center}}
+"""
+
+    def _kenken_preview_latex(self, question: Question) -> str:
+        """Generate KenKen preview."""
+        return r"\textit{KenKen puzzle preview - cages with arithmetic targets}"
+
+    def _logic_grid_preview_latex(self, question: Question) -> str:
+        """Generate Logic Grid preview."""
+        categories = question.question_data.get("categories", [])
+        return f"\\textit{{Logic Grid: {len(categories)} categories}}"
+
+    def _nonogram_preview_latex(self, question: Question) -> str:
+        """Generate Nonogram preview."""
+        width = question.question_data.get("width", 0)
+        height = question.question_data.get("height", 0)
+        return f"\\textit{{Nonogram Preview ({width}x{height})}}"
+
+    def _math_riddle_preview_latex(self, question: Question) -> str:
+        """Generate Math Riddle preview."""
+        text = question.question_text[:120]
+        return f"\\textit{{{self._escape_latex(text)}}}"
 
     def _get_default_palette(self) -> Dict[str, str]:
         """Get default color palette."""
