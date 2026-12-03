@@ -57,6 +57,22 @@ class QuestionType(str, enum.Enum):
     SHORT_TEXT = "short_text"
     MULTI_STEP = "multi_step"
 
+    # New Puzzle Types
+    SUDOKU = "sudoku"
+    KENKEN = "kenken"
+    KAKURO = "kakuro"
+    LOGIC_GRID = "logic_grid"
+    NUMBER_MAZE = "number_maze"
+    CROSSMATH = "crossmath"
+    MATH_RIDDLE = "math_riddle"
+    VISUAL_PUZZLE = "visual_puzzle"
+    MINI_GAME = "mini_game"
+    MAGIC_SQUARE = "magic_square"
+    FUTOSHIKI = "futoshiki"
+    HITORI = "hitori"
+    NONOGRAM = "nonogram"
+    SLITHERLINK = "slitherlink"
+
 
 class AnswerType(str, enum.Enum):
     """Answer types for validation."""
@@ -97,6 +113,35 @@ class PrintSize(str, enum.Enum):
     A3_PORTRAIT = "a3_portrait"
     A3_LANDSCAPE = "a3_landscape"
     CUSTOM = "custom"
+
+
+class PuzzleCategory(str, enum.Enum):
+    """Puzzle category for grouping."""
+    LOGIC = "logic"
+    ARITHMETIC = "arithmetic"
+    SPATIAL = "spatial"
+    WORD = "word"
+    VISUAL = "visual"
+    INTERACTIVE = "interactive"
+
+
+class PuzzleDifficulty(str, enum.Enum):
+    """Puzzle-specific difficulty levels."""
+    BEGINNER = "beginner"
+    EASY = "easy"
+    MEDIUM = "medium"
+    HARD = "hard"
+    EXPERT = "expert"
+    MASTER = "master"
+
+
+class PuzzleGenerationSource(str, enum.Enum):
+    """Source of puzzle generation."""
+    AI_GENERATED = "ai_generated"
+    TEMPLATE_BASED = "template_based"
+    HYBRID = "hybrid"
+    MANUAL = "manual"
+    WEB_SOURCED = "web_sourced"
 
 
 class SubmissionStatus(str, enum.Enum):
@@ -274,11 +319,12 @@ class Theme(Base):
 
 
 class Question(Base):
-    """Generated and approved questions."""
+    """Generated and approved questions/puzzles."""
     __tablename__ = "questions"
     __table_args__ = (
         UniqueConstraint("campaign_id", "question_number", name="uq_campaign_question_number"),
         Index("ix_questions_campaign_status", "campaign_id", "status"),
+        Index("ix_questions_type_status", "question_type", "status"),
         CheckConstraint("difficulty BETWEEN 1 AND 10", name="ck_question_difficulty_range"),
         CheckConstraint("marks > 0", name="ck_question_marks_positive"),
     )
@@ -288,20 +334,43 @@ class Question(Base):
     question_number: Mapped[int] = mapped_column(Integer, nullable=False)
     category: Mapped[str] = mapped_column(String(100), nullable=False)
     difficulty: Mapped[int] = mapped_column(SmallInteger, nullable=False)
-    question_type: Mapped[QuestionType] = mapped_column(SQLEnum(QuestionType), nullable=False)
+    question_type: Mapped[QuestionType] = mapped_column(SQLEnum(QuestionType), nullable=False, index=True)
+    
+    # Puzzle classification
+    puzzle_category: Mapped[Optional[PuzzleCategory]] = mapped_column(SQLEnum(PuzzleCategory), nullable=True)
+    puzzle_difficulty: Mapped[Optional[PuzzleDifficulty]] = mapped_column(SQLEnum(PuzzleDifficulty), nullable=True)
+    generation_source: Mapped[PuzzleGenerationSource] = mapped_column(SQLEnum(PuzzleGenerationSource), default=PuzzleGenerationSource.AI_GENERATED, nullable=False)
+    
+    # Content
     question_text: Mapped[str] = mapped_column(Text, nullable=False)
-    question_data: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)  # choices, variables, etc.
+    question_data: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)  # choices, variables, puzzle grid, clues, etc.
     correct_answer: Mapped[str] = mapped_column(Text, nullable=False)
     answer_type: Mapped[AnswerType] = mapped_column(SQLEnum(AnswerType), nullable=False)
     solution_steps: Mapped[List[str]] = mapped_column(JSON, default=list, nullable=False)
     explanation: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     marks: Mapped[int] = mapped_column(Integer, default=5, nullable=False)
+    
+    # Puzzle-specific data
+    puzzle_config_id: Mapped[Optional[UUID]] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("puzzle_configs.id"), nullable=True)
+    puzzle_template_id: Mapped[Optional[UUID]] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("puzzle_templates.id"), nullable=True)
+    puzzle_state: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)  # Current state for interactive puzzles
+    puzzle_solution: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)  # Full solution data
+    
+    # Theme adaptation
+    theme_adaptation: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)  # How theme was applied
+    themed_elements: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)  # Themed replacements
+    
+    # Validation & Generation
     status: Mapped[QuestionStatus] = mapped_column(SQLEnum(QuestionStatus), default=QuestionStatus.PENDING, nullable=False, index=True)
     validated: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     validation_notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    validation_details: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)  # Detailed validation results
     generated_by_provider: Mapped[AIProvider] = mapped_column(SQLEnum(AIProvider), nullable=True)
     generated_by_model: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
     generation_prompt_hash: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    generation_metadata: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)  # AI generation details
+    
+    # Approval
     approved_by: Mapped[Optional[UUID]] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
     approved_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
@@ -312,6 +381,8 @@ class Question(Base):
     versions: Mapped[List["QuestionVersion"]] = relationship("QuestionVersion", back_populates="question", cascade="all, delete-orphan")
     submission_answers: Mapped[List["SubmissionAnswer"]] = relationship("SubmissionAnswer", back_populates="question")
     approved_by_user: Mapped[Optional["User"]] = relationship("User", foreign_keys=[approved_by])
+    puzzle_config: Mapped[Optional["PuzzleConfig"]] = relationship("PuzzleConfig", foreign_keys=[puzzle_config_id])
+    puzzle_template: Mapped[Optional["PuzzleTemplate"]] = relationship("PuzzleTemplate", foreign_keys=[puzzle_template_id])
 
 
 class QuestionVersion(Base):
@@ -367,10 +438,27 @@ class Poster(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc), nullable=False)
 
+    # Web-sourced background image
+    background_image_id: Mapped[Optional[UUID]] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("web_image_sources.id"), nullable=True)
+    
+    # QR Code placement customization
+    qr_corner: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)  # "top-right", "top-left", "bottom-right", "bottom-left"
+    qr_size_percent: Mapped[Optional[float]] = mapped_column(nullable=True)
+    qr_margin_percent: Mapped[Optional[float]] = mapped_column(nullable=True)
+    qr_design: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)  # Custom QR styling
+    
+    # Puzzle-specific poster data
+    puzzle_preview_data: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)  # Puzzle preview for poster
+    show_puzzle_preview: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    
+    # Attribution for web-sourced content
+    background_attribution: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
     # Relationships
     campaign: Mapped["Campaign"] = relationship("Campaign", back_populates="posters")
     template: Mapped[Optional["PosterTemplate"]] = relationship("PosterTemplate")
     generated_by_user: Mapped["User"] = relationship("User")
+    background_image: Mapped[Optional["WebImageSource"]] = relationship("WebImageSource", foreign_keys=[background_image_id])
 
 
 class PosterTemplate(Base):
@@ -392,6 +480,139 @@ class PosterTemplate(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc), nullable=False)
 
 
+class PuzzleConfig(Base):
+    """Configuration for each puzzle type - defines grid sizes, rules, constraints."""
+    __tablename__ = "puzzle_configs"
+    __table_args__ = (
+        UniqueConstraint("puzzle_type", "difficulty_level", name="uq_puzzle_config_type_diff"),
+    )
+
+    id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True, default=uuid4)
+    puzzle_type: Mapped[QuestionType] = mapped_column(SQLEnum(QuestionType), nullable=False, index=True)
+    category: Mapped[PuzzleCategory] = mapped_column(SQLEnum(PuzzleCategory), nullable=False)
+    difficulty_level: Mapped[PuzzleDifficulty] = mapped_column(SQLEnum(PuzzleDifficulty), nullable=False)
+    display_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+    # Grid/Structure Configuration (JSON for flexibility)
+    grid_config: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    # Example for Sudoku: {"grid_size": 9, "subgrid_size": 3, "min_givens": 17}
+    # Example for KenKen: {"grid_size": 6, "cage_count_range": [8, 15]}
+    # Example for Kakuro: {"grid_width": 9, "grid_height": 9, "sum_range": [3, 45]}
+
+    # Generation Parameters
+    generation_params: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    # Example: {"algorithm": "backtracking", "symmetry": "rotational", "unique_solution": true}
+
+    # Validation Rules
+    validation_rules: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    # Example: {"check_unique_solution": true, "verify_solvability": true}
+
+    # UI Configuration for Frontend Player
+    ui_config: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    # Example: {"cell_size": 40, "show_candidates": true, "allow_pencil_marks": true, "themeable": true}
+
+    # Scoring
+    base_score: Mapped[int] = mapped_column(Integer, default=100, nullable=False)
+    time_bonus_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    hint_penalty: Mapped[int] = mapped_column(Integer, default=10, nullable=False)
+    mistake_penalty: Mapped[int] = mapped_column(Integer, default=5, nullable=False)
+
+    # Web Sourcing (for picking from web)
+    web_source_config: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    # Example: {"search_terms": ["sudoku puzzle"], "allowed_domains": ["puzzle-site.com"], "min_quality_score": 0.8}
+
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    is_system: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_by: Mapped[Optional[UUID]] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc), nullable=False)
+
+
+class PuzzleTemplate(Base):
+    """Pre-built puzzle templates with fixed structure - used for template-based generation."""
+    __tablename__ = "puzzle_templates"
+    __table_args__ = (
+        UniqueConstraint("name", name="uq_puzzle_template_name"),
+    )
+
+    id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True, default=uuid4)
+    name: Mapped[str] = mapped_column(String(100), nullable=False, unique=True)
+    display_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    puzzle_type: Mapped[QuestionType] = mapped_column(SQLEnum(QuestionType), nullable=False, index=True)
+    category: Mapped[PuzzleCategory] = mapped_column(SQLEnum(PuzzleCategory), nullable=False)
+    difficulty_level: Mapped[PuzzleDifficulty] = mapped_column(SQLEnum(PuzzleDifficulty), nullable=False)
+
+    # Template Data - the actual puzzle structure
+    template_data: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    # For Sudoku: {"grid": [[0,0,3,...], ...], "solution": [[5,3,4,...], ...], "difficulty": "medium"}
+    # For Logic Grid: {"categories": [...], "clues": [...], "solution": {...}}
+
+    # Theme adaptation
+    theme_adaptations: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    # How to adapt this template for different themes
+    # Example: {"character_replacements": {"numbers": "themed_objects"}, "story_wrapper": "..."}
+
+    # Visual assets
+    background_image_url: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    icon_url: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    color_scheme: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+
+    # Generation metadata
+    source: Mapped[PuzzleGenerationSource] = mapped_column(SQLEnum(PuzzleGenerationSource), default=PuzzleGenerationSource.TEMPLATE_BASED, nullable=False)
+    source_reference: Mapped[Optional[str]] = mapped_column(Text, nullable=True)  # URL, citation, etc.
+
+    # Usage stats
+    usage_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    avg_solve_time_seconds: Mapped[Optional[float]] = mapped_column(nullable=True)
+    avg_rating: Mapped[Optional[float]] = mapped_column(nullable=True)
+
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    is_system: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_by: Mapped[Optional[UUID]] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc), nullable=False)
+
+
+class WebImageSource(Base):
+    """Cached web-sourced images for poster backgrounds and puzzle themes."""
+    __tablename__ = "web_image_sources"
+    __table_args__ = (
+        UniqueConstraint("search_hash", name="uq_web_image_search"),
+    )
+
+    id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True, default=uuid4)
+    search_query: Mapped[str] = mapped_column(String(500), nullable=False)
+    search_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)  # Hash of query+params
+    theme: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    puzzle_type: Mapped[Optional[QuestionType]] = mapped_column(SQLEnum(QuestionType), nullable=True)
+
+    # Image data
+    image_url: Mapped[str] = mapped_column(String(1000), nullable=False)
+    local_path: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)  # Downloaded copy
+    width: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    height: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    format: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    file_size: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+
+    # Attribution
+    source_url: Mapped[Optional[str]] = mapped_column(String(1000), nullable=True)
+    author: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    license: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    attribution_text: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+    # Quality/Usage
+    quality_score: Mapped[float] = mapped_column(default=0.0, nullable=False)  # 0-1
+    usage_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    is_approved: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    approved_by: Mapped[Optional[UUID]] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    approved_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+    expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)  # Cache expiry
+
+
 class QRToken(Base):
     """Public QR campaign tokens."""
     __tablename__ = "qr_tokens"
@@ -411,8 +632,18 @@ class QRToken(Base):
     revoked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     revoked_by: Mapped[Optional[UUID]] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
 
+    # QR Code Customization
+    qr_design: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)  # Colors, logo, style
+    qr_corner_placement: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)  # "top-right", "top-left", "bottom-right", "bottom-left"
+    qr_size_percent: Mapped[Optional[float]] = mapped_column(nullable=True)  # Percentage of poster size
+    qr_margin_percent: Mapped[Optional[float]] = mapped_column(nullable=True)  # Margin from edge
+
+    # Web-sourced QR background
+    qr_background_image_id: Mapped[Optional[UUID]] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("web_image_sources.id"), nullable=True)
+
     # Relationships
     campaign: Mapped["Campaign"] = relationship("Campaign", back_populates="qr_token")
+    qr_background_image: Mapped[Optional["WebImageSource"]] = relationship("WebImageSource", foreign_keys=[qr_background_image_id])
 
 
 class Student(Base):

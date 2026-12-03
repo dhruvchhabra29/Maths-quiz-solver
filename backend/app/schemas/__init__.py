@@ -39,6 +39,22 @@ class QuestionType(str, Enum):
     SHORT_TEXT = "short_text"
     MULTI_STEP = "multi_step"
 
+    # New Puzzle Types
+    SUDOKU = "sudoku"
+    KENKEN = "kenken"
+    KAKURO = "kakuro"
+    LOGIC_GRID = "logic_grid"
+    NUMBER_MAZE = "number_maze"
+    CROSSMATH = "crossmath"
+    MATH_RIDDLE = "math_riddle"
+    VISUAL_PUZZLE = "visual_puzzle"
+    MINI_GAME = "mini_game"
+    MAGIC_SQUARE = "magic_square"
+    FUTOSHIKI = "futoshiki"
+    HITORI = "hitori"
+    NONOGRAM = "nonogram"
+    SLITHERLINK = "slitherlink"
+
 
 class AnswerType(str, Enum):
     INTEGER = "integer"
@@ -109,6 +125,36 @@ class AuditAction(str, Enum):
     EXPORT = "export"
     SUBMIT = "submit"
     VERIFY = "verify"
+
+
+# =============================================================================
+# Puzzle Enums
+# =============================================================================
+
+class PuzzleCategory(str, Enum):
+    LOGIC = "logic"
+    ARITHMETIC = "arithmetic"
+    SPATIAL = "spatial"
+    WORD = "word"
+    VISUAL = "visual"
+    INTERACTIVE = "interactive"
+
+
+class PuzzleDifficulty(str, Enum):
+    BEGINNER = "beginner"
+    EASY = "easy"
+    MEDIUM = "medium"
+    HARD = "hard"
+    EXPERT = "expert"
+    MASTER = "master"
+
+
+class PuzzleGenerationSource(str, Enum):
+    AI_GENERATED = "ai_generated"
+    TEMPLATE_BASED = "template_based"
+    HYBRID = "hybrid"
+    MANUAL = "manual"
+    WEB_SOURCED = "web_sourced"
 
 
 # =============================================================================
@@ -337,10 +383,23 @@ class QuestionBase(BaseSchema):
     explanation: Optional[str] = None
     marks: int = Field(default=5, ge=1, le=100)
 
+    # Puzzle-specific fields
+    puzzle_category: Optional[PuzzleCategory] = None
+    puzzle_difficulty: Optional[PuzzleDifficulty] = None
+    generation_source: PuzzleGenerationSource = PuzzleGenerationSource.AI_GENERATED
+    puzzle_state: Dict[str, Any] = Field(default_factory=dict)
+    puzzle_solution: Dict[str, Any] = Field(default_factory=dict)
+    theme_adaptation: Optional[Dict[str, Any]] = None
+    themed_elements: Optional[Dict[str, Any]] = None
+    validation_details: Optional[Dict[str, Any]] = None
+    generation_metadata: Optional[Dict[str, Any]] = None
+
 
 class QuestionCreate(QuestionBase):
     campaign_id: UUID
     question_number: int = Field(..., ge=1)
+    puzzle_config_id: Optional[UUID] = None
+    puzzle_template_id: Optional[UUID] = None
 
 
 class QuestionUpdate(BaseSchema):
@@ -355,6 +414,14 @@ class QuestionUpdate(BaseSchema):
     explanation: Optional[str] = None
     marks: Optional[int] = Field(None, ge=1, le=100)
     status: Optional[QuestionStatus] = None
+    puzzle_category: Optional[PuzzleCategory] = None
+    puzzle_difficulty: Optional[PuzzleDifficulty] = None
+    puzzle_state: Optional[Dict[str, Any]] = None
+    puzzle_solution: Optional[Dict[str, Any]] = None
+    theme_adaptation: Optional[Dict[str, Any]] = None
+    themed_elements: Optional[Dict[str, Any]] = None
+    validation_details: Optional[Dict[str, Any]] = None
+    generation_metadata: Optional[Dict[str, Any]] = None
 
 
 class QuestionResponse(QuestionBase, IDMixin, TimestampMixin):
@@ -363,10 +430,13 @@ class QuestionResponse(QuestionBase, IDMixin, TimestampMixin):
     status: QuestionStatus
     validated: bool
     validation_notes: Optional[str] = None
+    validation_details: Optional[Dict[str, Any]] = None
     generated_by_provider: Optional[AIProvider] = None
     generated_by_model: Optional[str] = None
     approved_by: Optional[UUID] = None
     approved_at: Optional[datetime] = None
+    puzzle_config_id: Optional[UUID] = None
+    puzzle_template_id: Optional[UUID] = None
 
 
 class QuestionVersionResponse(BaseSchema):
@@ -487,6 +557,16 @@ class PosterBase(BaseSchema):
     custom_width_mm: Optional[float] = Field(None, gt=0, le=1000)
     custom_height_mm: Optional[float] = Field(None, gt=0, le=1000)
 
+    # New fields for enhanced poster features
+    background_image_id: Optional[UUID] = None
+    qr_corner: Optional[str] = Field(None, pattern="^(top-left|top-right|bottom-left|bottom-right)$")
+    qr_size_percent: Optional[float] = Field(None, gt=0, le=50)
+    qr_margin_percent: Optional[float] = Field(None, ge=0, le=10)
+    qr_design: Optional[Dict[str, Any]] = None
+    puzzle_preview_data: Optional[Dict[str, Any]] = None
+    show_puzzle_preview: bool = False
+    background_attribution: Optional[str] = None
+
 
 class PosterCreate(PosterBase):
     campaign_id: UUID
@@ -500,6 +580,14 @@ class PosterUpdate(BaseSchema):
     print_size: Optional[PrintSize] = None
     custom_width_mm: Optional[float] = Field(None, gt=0, le=1000)
     custom_height_mm: Optional[float] = Field(None, gt=0, le=1000)
+    background_image_id: Optional[UUID] = None
+    qr_corner: Optional[str] = Field(None, pattern="^(top-left|top-right|bottom-left|bottom-right)$")
+    qr_size_percent: Optional[float] = Field(None, gt=0, le=50)
+    qr_margin_percent: Optional[float] = Field(None, ge=0, le=10)
+    qr_design: Optional[Dict[str, Any]] = None
+    puzzle_preview_data: Optional[Dict[str, Any]] = None
+    show_puzzle_preview: Optional[bool] = None
+    background_attribution: Optional[str] = None
 
 
 class PosterResponse(PosterBase, IDMixin, TimestampMixin):
@@ -508,6 +596,14 @@ class PosterResponse(PosterBase, IDMixin, TimestampMixin):
     pdf_path: Optional[str] = None
     png_path: Optional[str] = None
     generated_by: UUID
+    background_image_id: Optional[UUID] = None
+    qr_corner: Optional[str] = None
+    qr_size_percent: Optional[float] = None
+    qr_margin_percent: Optional[float] = None
+    qr_design: Optional[Dict[str, Any]] = None
+    puzzle_preview_data: Optional[Dict[str, Any]] = None
+    show_puzzle_preview: bool = False
+    background_attribution: Optional[str] = None
 
 
 class PosterExportRequest(BaseSchema):
@@ -560,6 +656,13 @@ class QRTokenResponse(BaseSchema):
     created_at: datetime
     revoked_at: Optional[datetime] = None
 
+    # QR Code customization
+    qr_design: Optional[Dict[str, Any]] = None
+    qr_corner_placement: Optional[str] = None
+    qr_size_percent: Optional[float] = None
+    qr_margin_percent: Optional[float] = None
+    qr_background_image_id: Optional[UUID] = None
+
 
 class QRCodeExportRequest(BaseSchema):
     campaign_id: UUID
@@ -567,6 +670,11 @@ class QRCodeExportRequest(BaseSchema):
     size: int = Field(default=300, ge=100, le=1000)
     border: int = Field(default=4, ge=0, le=20)
     error_correction: Literal["L", "M", "Q", "H"] = "M"
+    qr_corner: Optional[str] = Field(None, pattern="^(top-left|top-right|bottom-left|bottom-right)$")
+    qr_size_percent: Optional[float] = Field(None, gt=0, le=50)
+    qr_margin_percent: Optional[float] = Field(None, ge=0, le=10)
+    qr_design: Optional[Dict[str, Any]] = None
+    background_image_id: Optional[UUID] = None
 
 
 # =============================================================================
@@ -857,3 +965,140 @@ class PaginationParams(BaseSchema):
 # Forward references resolution
 UserResponse.model_rebuild()
 QuestionGenerationResponse.model_rebuild()
+
+
+# =============================================================================
+# Puzzle Configuration Schemas
+# =============================================================================
+
+class PuzzleConfigBase(BaseSchema):
+    puzzle_type: QuestionType
+    category: PuzzleCategory
+    difficulty_level: PuzzleDifficulty
+    display_name: str = Field(..., min_length=1, max_length=100)
+    description: Optional[str] = None
+    grid_config: Dict[str, Any] = Field(default_factory=dict)
+    generation_params: Dict[str, Any] = Field(default_factory=dict)
+    validation_rules: Dict[str, Any] = Field(default_factory=dict)
+    ui_config: Dict[str, Any] = Field(default_factory=dict)
+    base_score: int = Field(default=100, ge=0)
+    time_bonus_enabled: bool = True
+    hint_penalty: int = Field(default=10, ge=0)
+    mistake_penalty: int = Field(default=5, ge=0)
+    web_source_config: Optional[Dict[str, Any]] = None
+
+
+class PuzzleConfigCreate(PuzzleConfigBase):
+    pass
+
+
+class PuzzleConfigUpdate(BaseSchema):
+    display_name: Optional[str] = Field(None, min_length=1, max_length=100)
+    description: Optional[str] = None
+    grid_config: Optional[Dict[str, Any]] = None
+    generation_params: Optional[Dict[str, Any]] = None
+    validation_rules: Optional[Dict[str, Any]] = None
+    ui_config: Optional[Dict[str, Any]] = None
+    base_score: Optional[int] = Field(None, ge=0)
+    time_bonus_enabled: Optional[bool] = None
+    hint_penalty: Optional[int] = Field(None, ge=0)
+    mistake_penalty: Optional[int] = Field(None, ge=0)
+    web_source_config: Optional[Dict[str, Any]] = None
+    is_active: Optional[bool] = None
+
+
+class PuzzleConfigResponse(PuzzleConfigBase, IDMixin, TimestampMixin):
+    is_active: bool
+    is_system: bool
+    created_by: Optional[UUID] = None
+
+
+# =============================================================================
+# Puzzle Template Schemas
+# =============================================================================
+
+class PuzzleTemplateBase(BaseSchema):
+    name: str = Field(..., min_length=1, max_length=100)
+    display_name: str = Field(..., min_length=1, max_length=255)
+    description: Optional[str] = None
+    puzzle_type: QuestionType
+    category: PuzzleCategory
+    difficulty_level: PuzzleDifficulty
+    template_data: Dict[str, Any] = Field(default_factory=dict)
+    theme_adaptations: Dict[str, Any] = Field(default_factory=dict)
+    background_image_url: Optional[str] = Field(None, max_length=500)
+    icon_url: Optional[str] = Field(None, max_length=500)
+    color_scheme: Optional[Dict[str, Any]] = None
+    source: PuzzleGenerationSource = PuzzleGenerationSource.TEMPLATE_BASED
+    source_reference: Optional[str] = None
+
+
+class PuzzleTemplateCreate(PuzzleTemplateBase):
+    pass
+
+
+class PuzzleTemplateUpdate(BaseSchema):
+    display_name: Optional[str] = Field(None, min_length=1, max_length=255)
+    description: Optional[str] = None
+    template_data: Optional[Dict[str, Any]] = None
+    theme_adaptations: Optional[Dict[str, Any]] = None
+    background_image_url: Optional[str] = Field(None, max_length=500)
+    icon_url: Optional[str] = Field(None, max_length=500)
+    color_scheme: Optional[Dict[str, Any]] = None
+    is_active: Optional[bool] = None
+
+
+class PuzzleTemplateResponse(PuzzleTemplateBase, IDMixin, TimestampMixin):
+    usage_count: int = 0
+    avg_solve_time_seconds: Optional[float] = None
+    avg_rating: Optional[float] = None
+    is_active: bool
+    is_system: bool
+    created_by: Optional[UUID] = None
+
+
+# =============================================================================
+# Web Image Source Schemas
+# =============================================================================
+
+class WebImageSourceBase(BaseSchema):
+    search_query: str = Field(..., min_length=1, max_length=500)
+    theme: Optional[str] = Field(None, max_length=255)
+    puzzle_type: Optional[QuestionType] = None
+    image_url: str = Field(..., max_length=1000)
+    width: Optional[int] = Field(None, gt=0)
+    height: Optional[int] = Field(None, gt=0)
+    format: Optional[str] = Field(None, max_length=20)
+    source_url: Optional[str] = Field(None, max_length=1000)
+    author: Optional[str] = Field(None, max_length=255)
+    license: Optional[str] = Field(None, max_length=100)
+    attribution_text: Optional[str] = None
+    quality_score: float = Field(default=0.0, ge=0.0, le=1.0)
+
+
+class WebImageSourceCreate(WebImageSourceBase):
+    pass
+
+
+class WebImageSourceUpdate(BaseSchema):
+    local_path: Optional[str] = Field(None, max_length=500)
+    file_size: Optional[int] = None
+    quality_score: Optional[float] = Field(None, ge=0.0, le=1.0)
+    is_approved: Optional[bool] = None
+
+
+class WebImageSourceResponse(WebImageSourceBase, IDMixin, TimestampMixin):
+    local_path: Optional[str] = None
+    file_size: Optional[int] = None
+    quality_score: float
+    is_approved: bool
+    usage_count: int
+    approved_by: Optional[UUID] = None
+    approved_at: Optional[datetime] = None
+    expires_at: Optional[datetime] = None
+
+
+# Forward references resolution for puzzle & image schemas
+PuzzleConfigResponse.model_rebuild()
+PuzzleTemplateResponse.model_rebuild()
+WebImageSourceResponse.model_rebuild()

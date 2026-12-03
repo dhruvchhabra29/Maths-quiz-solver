@@ -114,6 +114,33 @@ System INSTANTLY verifies:
 - **Backup AI:** Anthropic Claude (auto-switches if primary fails)
 - **Every answer checked** by SymPy/Decimal/Fraction libraries — not just trusted from AI
 
+#### 🧩 14+ Playable Puzzle Types (Not Just Questions!)
+Beyond traditional questions, ThemeMath generates **playable puzzles** that students interact with:
+
+| Puzzle Type | Category | Description |
+|-------------|----------|-------------|
+| **Sudoku** | Logic | Classic 9×9 (or 4×4, 6×6) with themed symbols |
+| **KenKen** | Arithmetic | Caged arithmetic logic (like Calcudoku) |
+| **Kakuro** | Arithmetic | Crossword-style sum puzzles |
+| **Logic Grid** | Logic | Deduction puzzles with categories & clues |
+| **Number Maze** | Spatial | Navigate grid following arithmetic rules |
+| **CrossMath** | Arithmetic | Crossword-style equations |
+| **Math Riddles** | Word | Story-based word problems with themes |
+| **Visual Puzzles** | Visual | Pattern recognition, sequences, symmetry |
+| **Mini-Games** | Interactive | Quick-calc, equation builder, fraction frenzy |
+| **Magic Square** | Arithmetic | Rows/cols/diagonals sum to magic constant |
+| **Futoshiki** | Logic | Latin square with inequality signs |
+| **Hitori** | Logic | Shade cells to remove duplicates |
+| **Nonogram** | Visual | Reveal picture from number clues (Picross) |
+| **Slitherlink** | Logic | Draw single loop from number clues |
+
+**Each puzzle type:**
+- Has configurable grid sizes & difficulty (Beginner → Master)
+- Generates algorithmically OR via AI with theme integration
+- Includes interactive web player (pencil marks, hints, undo)
+- Mathematically validated for unique solutions
+- Scored with time bonuses, hint penalties, mistake penalties
+
 #### ✏️ Review Before Students See Anything
 - See all generated questions in a clean list
 - **Per question:** Edit text, change numbers, fix wording, adjust marks
@@ -129,6 +156,23 @@ System INSTANTLY verifies:
 
 **Customization:** Colors, fonts, your logo, footer text, paper size (A4/A3, portrait/landscape)
 **Exports:** PDF (print-ready 300 DPI), PNG (for screens), LaTeX source (fully editable), SVG
+
+**🎯 New: Smart QR Code Placement**
+- Place QR code in any corner: top-left, top-right, bottom-left, bottom-right
+- Configurable size (percentage of poster) and margin
+- Custom QR styling: colors, logo embedding, themed designs
+- Optional web-sourced background images for QR corner
+
+**🌐 New: Web-Sourced Poster Backgrounds**
+- Auto-searches Unsplash/Pexels/Pixabay for theme-relevant images
+- Filters by license (CC0, Unsplash License) for legal use
+- Caches images locally for offline use
+- Auto-attribution on poster footer
+
+**🧩 New: Puzzle Previews on Posters**
+- Challenge posters show mini puzzle previews (mini Sudoku, magic square, etc.)
+- Full worksheets show puzzle type badges
+- Attracts students by showing what kind of puzzle they'll solve
 
 #### 📱 QR Codes That Just Work
 - One unique QR code per competition
