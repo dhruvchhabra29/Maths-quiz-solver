@@ -31,6 +31,372 @@ ThemeMath is a production-quality web application for university-organized mathe
 - **Progress Tracking**: Question navigation, autosave, time remaining
 - **Submission Confirmation**: Immediate feedback on submission
 
+## Application Workflows
+
+This section documents the complete end-to-end user workflows in ThemeMath.
+
+---
+
+### 🎯 Administrator Workflow
+
+The administrator (teacher/university staff) manages the complete competition lifecycle.
+
+#### 1. Campaign Creation
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                    CREATE NEW CAMPAIGN                           │
+├─────────────────────────────────────────────────────────────────┤
+│  Step 1: Basic Information                                      │
+│  ├─ Campaign Title (e.g., "Space Mission Math Challenge")      │
+│  ├─ Description & Instructions                                  │
+│  ├─ Target Grade/Level (e.g., "Undergraduate Year 1")          │
+│  └─ Language (English, Hindi, etc.)                            │
+├─────────────────────────────────────────────────────────────────┤
+│  Step 2: Theme Selection                                        │
+│  ├─ Choose from predefined themes:                              │
+│  │   • Shinchan, Doraemon, Minecraft, Marvel, Harry Potter    │
+│  │   • Space Exploration, Cricket, Football, Detective        │
+│  │   • Indian Mythology, Nature, Sci-Fi, Custom               │
+│  └─ Or enter custom theme in natural language:                 │
+│      "A space mission where students solve math to save        │
+│       a spacecraft running low on oxygen"                      │
+├─────────────────────────────────────────────────────────────────┤
+│  Step 3: Mathematics Configuration                              │
+│  ├─ Categories (multi-select):                                  │
+│  │   Arithmetic, Algebra, Geometry, Probability, Statistics,  │
+│  │   Number Theory, Fractions, Decimals, Logical Reasoning    │
+│  ├─ Difficulty Level: 1–10 slider (affects actual complexity)  │
+│  ├─ Mixed Difficulty: Optional per-question variation          │
+│  ├─ Question Types: Multiple Choice, Numeric, Integer,        │
+│  │   Decimal, Fraction, Algebraic, Short Text, Multi-step     │
+│  └─ Number of Questions: 1–100                                 │
+├─────────────────────────────────────────────────────────────────┤
+│  Step 4: Competition Settings                                   │
+│  ├─ Duration (minutes) & Submission Deadline                   │
+│  ├─ Marks per Question (default: 5)                            │
+│  ├─ Advanced: Negative marking, Calculator allowed,            │
+│  │   Hints/Explanations, Random order, Resubmission policy    │
+│  └─ Campaign Status: Draft → Review → Approved → Published    │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+#### 2. AI Question Generation
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                    GENERATE QUESTIONS                            │
+├─────────────────────────────────────────────────────────────────┤
+│  1. Click "Generate Questions" on campaign                     │
+│  2. System builds structured prompt with:                      │
+│     • Campaign title, theme, context, categories               │
+│     • Difficulty level, question types, marks                  │
+│     • Required JSON output schema                              │
+│  3. AI Provider Orchestration:                                 │
+│     ├─ Primary: OpenRouter (configurable model)                │
+│     ├─ Fallback: Anthropic Claude (auto on failure)            │
+│     ├─ Retry logic: 3 attempts with exponential backoff        │
+│     └─ Timeout: Configurable (default 120s)                   │
+│  4. Mathematical Validation (deterministic):                   │
+│     ├─ SymPy for symbolic expressions                          │
+│     ├─ Decimal for precise arithmetic                          │
+│     ├─ Fractions for exact rational values                     │
+│     ├─ Validates: answers, solution steps, consistency         │
+│     └─ Flags ambiguous questions for manual review             │
+│  5. Questions saved with status: PENDING                       │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+#### 3. Question Review & Approval
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                    REVIEW QUESTIONS                              │
+├─────────────────────────────────────────────────────────────────┤
+│  Question List View:                                            │
+│  ├─ Shows: Question #, Category, Difficulty, Type, Status      │
+│  ├─ Filter by: Status (Pending/Approved/Rejected)              │
+│  └─ Bulk actions: Approve All, Reject All, Regenerate          │
+│                                                                 │
+│  Per-Question Actions:                                          │
+│  ├─ View/Edit: Question text, answer, steps, explanation       │
+│  ├─ Change: Category, Difficulty, Marks, Type                  │
+│  ├─ Regenerate: Single question (preserves others)             │
+│  ├─ Approve: Locks question for poster/submission              │
+│  ├─ Reject: With reason, returns to pending                    │
+│  └─ Duplicate: Creates copy for variation                      │
+│                                                                 │
+│  Version History:                                               │
+│  ├─ Every edit creates version record                          │
+│  ├─ Shows diff, author, timestamp, reason                      │
+│  └─ Can revert to any previous version                         │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+#### 4. Poster Generation
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                    POSTER STUDIO                                 │
+├─────────────────────────────────────────────────────────────────┤
+│  Two Poster Modes:                                              │
+│                                                                 │
+│  MODE A: Challenge Poster (Promotional)                         │
+│  ├─ Title, theme, description, selected sample questions       │
+│  ├─ QR code for student access                                 │
+│  ├─ Participation instructions                                 │
+│  └─ Best for: Notice boards, social media, handouts            │
+│                                                                 │
+│  MODE B: Full Puzzle Sheet (Worksheet)                          │
+│  ├─ All approved questions with answer spaces                  │
+│  ├─ Marks, difficulty, category per question                   │
+│  ├─ QR code for submission                                     │
+│  └─ Best for: Exam halls, printed distribution                 │
+│                                                                 │
+│  Design Customization:                                          │
+│  ├─ Templates: Multiple built-in LaTeX templates               │
+│  ├─ Color Palette: Primary, secondary, accent, background      │
+│  ├─ Typography: Font sizes, families for each element          │
+│  ├─ Layout: Question arrangement, QR placement                 │
+│  ├─ Branding: Institution logo, name, footer text              │
+│  └─ Print Sizes: A4/A3 Portrait/Landscape, Custom dimensions   │
+│                                                                 │
+│  Export Formats:                                                │
+│  ├─ PDF (300 DPI, vector where possible)                       │
+│  ├─ PNG (300 DPI raster)                                       │
+│  ├─ LaTeX Source (.tex - fully editable, compilable)           │
+│  └─ SVG (vector)                                               │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+#### 5. QR Code Management
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                    QR CODE MANAGEMENT                            │
+├─────────────────────────────────────────────────────────────────┤
+│  • One unique QR token per published campaign                   │
+│  • URL format: https://domain/submit/{PUBLIC_TOKEN}            │
+│  • Token: Cryptographically random 32-char string              │
+│  • No internal IDs or emails in QR code                        │
+│  • PNG/SVG export for poster embedding                         │
+│  • Scan tracking: Count, last scanned timestamp                │
+│  • Actions: Regenerate (invalidates old), Revoke (disable)     │
+│  • Validation endpoint checks:                                 │
+│    - Token exists and active                                   │
+│    - Campaign is PUBLISHED                                     │
+│    - Not expired                                               │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+#### 6. Campaign Lifecycle & Publishing
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                    CAMPAIGN LIFECYCLE                            │
+├─────────────────────────────────────────────────────────────────┤
+│  DRAFT → REVIEW → APPROVED → PUBLISHED → CLOSED → ARCHIVED     │
+│    │        │          │           │        │        │          │
+│    │        │          │           │        │        └─ Hidden  │
+│    │        │          │           │        └─ No new subs      │
+│    │        │          │           └─ Live, QR works            │
+│    │        │          └─ Questions approved, ready            │
+│    │        └─ Questions generated, awaiting review            │
+│    └─ Initial creation, editable                               │
+│                                                                 │
+│  Rules:                                                         │
+│  • Only DRAFT/ARCHIVED can be deleted                          │
+│  • Only PUBLISHED campaigns accessible to students             │
+│  • Publishing requires ≥1 approved question                    │
+│  • Closing stops submissions, enables results                  │
+│  • Archived campaigns hidden from lists                        │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+#### 7. Submissions Dashboard & Analytics
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                    MONITOR & ANALYZE                             │
+├─────────────────────────────────────────────────────────────────┤
+│  Submissions Table:                                             │
+│  ├─ Filters: Campaign, Student, Score range, Date, Status      │
+│  ├─ Columns: Student (masked), Score, %, Status, Date, Attempt │
+│  ├─ Actions: View details, Re-evaluate, Export                 │
+│  └─ Pagination for large datasets                              │
+│                                                                 │
+│  Leaderboard (per campaign):                                    │
+│  ├─ Rank, Display Name (privacy-safe), Score, %, Time          │
+│  ├─ Tie-breaking: Configurable (time, accuracy, etc.)          │
+│  └─ Export: CSV, XLSX, PDF                                     │
+│                                                                 │
+│  Analytics:                                                     │
+│  ├─ Overview: Total campaigns, students, submissions, avg %    │
+│  ├─ Campaign: Participation, correctness by question/category  │
+│  ├─ Trends: Daily submissions, theme popularity, difficulty    │
+│  ├─ Question-wise: Attempts, correct %, common wrong answers   │
+│  └─ Export: CSV, PDF reports                                   │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+---
+
+### 🎓 Student Workflow
+
+Students participate without creating accounts - just scan and solve.
+
+#### 1. Access Campaign
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                    STUDENT ACCESS FLOW                           │
+├─────────────────────────────────────────────────────────────────┤
+│  1. Scan QR code from poster (phone camera or QR app)          │
+│  2. Opens: https://university.edu/submit/{CAMPAIGN_TOKEN}      │
+│  3. Sees: Campaign title, theme, description, instructions     │
+│  4. Clicks "Start Competition" → Email verification            │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+#### 2. Email Verification
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                    EMAIL VERIFICATION                            │
+├─────────────────────────────────────────────────────────────────┤
+│  1. Enter institutional email (e.g., student@university.edu.in)│
+│  2. System validates domain against allowlist                  │
+│  3. Sends 6-digit OTP via SMTP (configurable expiry: 10 min)   │
+│  4. Student enters OTP                                         │
+│  5. On success:                                                 │
+│     ├─ Email marked verified                                   │
+│     ├─ Student record created/updated                          │
+│     ├─ Session token issued (no password needed)               │
+│     └─ Redirected to questions                                 │
+│                                                                 │
+│  Security:                                                      │
+│  • Max 3 attempts per OTP                                      │
+│  • Resend cooldown: 60 seconds                                 │
+│  • OTP hashed before storage (SHA-256)                         │
+│  • Rate-limited per IP                                         │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+#### 3. Answer Questions
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                    SOLVE QUESTIONS                               │
+├─────────────────────────────────────────────────────────────────┤
+│  Interface:                                                     │
+│  ├─ Mobile-first, responsive design                            │
+│  ├─ Progress bar: Question X of Y                              │
+│  ├─ Timer: Countdown if duration set                           │
+│  ├─ Navigation: Previous/Next, jump to question                │
+│  ├─ Autosave: Draft saved locally every 30s                    │
+│  └─ Math rendering: KaTeX for beautiful notation               │
+│                                                                 │
+│  Question Types Supported:                                      │
+│  ├─ Multiple Choice: Radio buttons                             │
+│  ├─ Numeric/Integer/Decimal: Number input                      │
+│  ├─ Fraction: Special input (e.g., "3/4" or "1 1/2")           │
+│  ├─ Algebraic: Text input (e.g., "x^2 + 2x + 1")               │
+│  ├─ Short Text: Free-form answer                               │
+│  └─ Multi-step: Multiple sub-questions                         │
+│                                                                 │
+│  Features:                                                      │
+│  ├─ Hints (if enabled by admin)                                │
+│  ├─ Explanations (shown after submit if enabled)               │
+│  ├─ Confirmation before final submit                           │
+│  └─ Accessibility: Keyboard nav, screen reader support         │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+#### 4. Submit & Confirmation
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                    SUBMIT ANSWERS                                │
+├─────────────────────────────────────────────────────────────────┤
+│  1. Review all answers on summary screen                        │
+│  2. Click "Submit Final Answers"                                │
+│  3. Confirmation modal: "Are you sure?"                         │
+│  4. On confirm:                                                 │
+│     ├─ Answers sent to backend                                  │
+│     ├─ Submission record created with timestamp                │
+│     ├─ Status: SUBMITTED                                        │
+│     ├─ Auto-evaluation queued (numeric/choice questions)       │
+│     ├─ Email confirmation sent                                 │
+│     └─ Success screen with submission ID                       │
+│                                                                 │
+│  Policies:                                                      │
+│  • One submission per verified email per campaign (default)    │
+│  • Resubmission allowed if configured by admin                 │
+│  • Duplicate prevention: DB unique constraint                  │
+│  • No answer key revealed until campaign CLOSED                │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+#### 5. View Results (After Campaign Closed)
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                    VIEW RESULTS                                  │
+├─────────────────────────────────────────────────────────────────┤
+│  When admin enables results:                                    │
+│  ├─ Student sees: Total score, percentage, rank                │
+│  ├─ Per-question: Correct/incorrect, marks, explanation        │
+│  ├─ Comparison: Class average, percentile                      │
+│  └─ Download: PDF certificate (if configured)                  │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+---
+
+### 🔄 Complete End-to-End Flow
+
+```
+┌────────────────────────────────────────────────────────────────────┐
+│                    COMPLETE WORKFLOW                                │
+├────────────────────────────────────────────────────────────────────┤
+│                                                                    │
+│  ADMIN SIDE                    SYSTEM                  STUDENT    │
+│  ─────────                    ──────                  ────────    │
+│     │                           │                        │         │
+│     ├── Create Campaign ───────►│                        │         │
+│     │                           │                        │         │
+│     ├── Select Theme/Categories │                        │         │
+│     │                           │                        │         │
+│     ├── Generate Questions ────►│ (AI + Validation)      │         │
+│     │                           │                        │         │
+│     ├── Review & Approve ──────►│ (Lock questions)       │         │
+│     │                           │                        │         │
+│     ├── Design Posters ────────►│ (LaTeX → PDF/PNG)      │         │
+│     │                           │                        │         │
+│     ├── Generate QR ───────────►│ (Unique token)         │         │
+│     │                           │                        │         │
+│     ├── Print & Distribute ─────┼──────────────────────►│         │
+│     │                           │                        │         │
+│     │                           │               ┌───────┴───────┐  │
+│     │                           │               │ Scan QR Code  │  │
+│     │                           │               │ Enter Email   │  │
+│     │                           │               │ Verify OTP    │  │
+│     │                           │               └───────┬───────┘  │
+│     │                           │                        │         │
+│     │                           │               ┌───────┴───────┐  │
+│     │                           │               │ Solve Questions│  │
+│     │                           │               │ (Auto-saved)  │  │
+│     │                           │               └───────┬───────┘  │
+│     │                           │                        │         │
+│     │                           │               ┌───────┴───────┐  │
+│     │                           │               │ Submit        │  │
+│     │                           │               │ Confirm       │  │
+│     │                           │               └───────┬───────┘  │
+│     │                           │                        │         │
+│     ├── Auto-Evaluation ────────►│ (Score calculated)     │         │
+│     │                           │                        │         │
+│     ├── View Analytics ─────────►│ (Dashboard)            │         │
+│     │                           │                        │         │
+│     ├── Close Campaign ─────────►│ (Enable results)       │         │
+│     │                           │                        │         │
+│     │                           │               ┌───────┴───────┐  │
+│     │                           │               │ View Results  │  │
+│     │                           │               │ (If enabled)  │  │
+│     │                           │               └───────────────┘  │
+│     │                           │                        │         │
+└────────────────────────────────────────────────────────────────────┘
+```
+
+---
+
 ## Tech Stack
 
 ### Backend
@@ -235,336 +601,6 @@ npm test
 # E2E tests
 npm run test:e2e
 ```
-
-## Development Workflow
-
-### Branching Strategy
-
-We follow a **simplified GitFlow** model optimized for continuous delivery:
-
-```
-main ──────────────────────────────────────────► (production releases, tagged)
-  │
-  ├── develop ─────────────────────────────────► (staging deployment, integration)
-  │     │
-  │     ├── feature/campaign-wizard ──────────► (feature branches from develop)
-  │     ├── feature/ai-validation ────────────►
-  │     ├── bugfix/otp-expiry ────────────────► (bugfix branches from develop)
-  │     └── docs/api-update ──────────────────► (docs branches from develop)
-  │
-  └── hotfix/security-patch ─────────────────► (hotfixes from main, merged to both)
-```
-
-#### Branch Naming Conventions
-
-| Type | Prefix | Example |
-|------|--------|---------|
-| Feature | `feature/` | `feature/question-regeneration` |
-| Bugfix | `bugfix/` | `bugfix/qr-token-validation` |
-| Hotfix | `hotfix/` | `hotfix/sql-injection` |
-| Documentation | `docs/` | `docs/deployment-guide` |
-| Refactor | `refactor/` | `refactor/auth-service` |
-| Chore | `chore/` | `chore/update-dependencies` |
-
-### Commit Message Convention
-
-We use **Conventional Commits** for automated changelog generation:
-
-```
-<type>(<scope>): <subject>
-
-<body>
-
-<footer>
-```
-
-**Types:** `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `chore`, `build`, `ci`
-
-**Examples:**
-```bash
-feat(campaigns): add duplicate campaign functionality
-fix(auth): resolve JWT refresh token expiration bug
-docs(deployment): update SSL certificate instructions
-test(math-validator): add fraction comparison edge cases
-ci(github-actions): add dependabot configuration
-```
-
-### Pull Request Process
-
-1. **Create PR** from feature branch → `develop`
-2. **Fill PR template** with:
-   - Description of changes
-   - Related issue number
-   - Testing performed
-   - Screenshots (for UI changes)
-3. **Automated checks must pass**:
-   - Backend tests + coverage ≥ 80%
-   - Frontend tests + lint + type-check
-   - E2E tests (on staging)
-   - Security scan (Trivy + TruffleHog)
-4. **Code review** by at least 1 maintainer
-5. **Squash and merge** to `develop`
-6. **Delete feature branch** after merge
-
-### Local Development Workflow
-
-```bash
-# 1. Start fresh from develop
-git checkout develop && git pull origin develop
-
-# 2. Create feature branch
-git checkout -b feature/your-feature-name
-
-# 3. Make changes with tests
-# ... write code ...
-# ... write tests ...
-
-# 4. Run local checks before committing
-cd backend && source venv/bin/activate && ruff check . && mypy app/ && pytest
-cd ../frontend && npm run lint && npm run type-check && npm test
-
-# 5. Commit with conventional message
-git add -A
-git commit -m "feat(campaigns): add campaign duplication with questions"
-
-# 6. Push and create PR
-git push origin feature/your-feature-name
-# Open PR on GitHub targeting develop branch
-```
-
-## CI/CD Pipeline
-
-### GitHub Actions Workflow (`.github/workflows/ci.yml`)
-
-The pipeline runs on every push to `main` and `develop`, and on all PRs:
-
-```
-┌─────────────────┐
-│   Push / PR     │
-└────────┬────────┘
-         │
-         ▼
-┌─────────────────┐     ┌─────────────────┐     ┌─────────────────┐
-│ Backend Tests   │     │ Backend Lint    │     │ Security Scan   │
-│ (pytest + cov)  │     │ (ruff + mypy)   │     │ (Trivy +        │
-└────────┬────────┘     └────────┬────────┘     │  TruffleHog)    │
-         │                       │              └────────┬────────┘
-         │                       │                       │
-         ▼                       ▼                       ▼
-┌─────────────────┐     ┌─────────────────┐
-│ Frontend Tests  │     │ Frontend Build  │
-│ (jest + cov)    │     │ (next build)    │
-└────────┬────────┘     └────────┬────────┘
-         │                       │
-         └───────────┬───────────┘
-                     │
-                     ▼
-          ┌─────────────────┐
-          │   E2E Tests     │
-          │  (Playwright)   │
-          └────────┬────────┘
-                   │
-        ┌──────────┴──────────┐
-        ▼                     ▼
-   ┌─────────┐           ┌─────────┐
-   │ Staging │           │  Prod   │
-   │ Deploy  │           │ Deploy  │
-   │(develop)│           │ (tags)  │
-   └─────────┘           └─────────┘
-```
-
-### Pipeline Stages
-
-| Stage | Trigger | Duration | Artifacts |
-|-------|---------|----------|-----------|
-| **Backend Test** | Push/PR | ~3 min | Coverage report |
-| **Backend Lint** | Push/PR | ~1 min | — |
-| **Security Scan** | Push/PR | ~2 min | SARIF report |
-| **Frontend Test** | Push/PR | ~2 min | Coverage report |
-| **Frontend Build** | After test pass | ~3 min | `.next/` build |
-| **E2E Tests** | After build | ~5 min | Playwright report |
-| **Staging Deploy** | `develop` branch | ~2 min | — |
-| **Production Deploy** | Version tags (`v*`) | ~2 min | GitHub Release |
-
-### Required Status Checks
-
-All PRs must pass these checks before merge:
-- ✅ `backend-test` — Unit/integration tests + coverage
-- ✅ `backend-lint` — Ruff + MyPy
-- ✅ `frontend-test` — Jest + ESLint + TypeScript
-- ✅ `frontend-build` — Next.js production build
-- ✅ `e2e-tests` — Playwright E2E (on staging)
-- ✅ `security-scan` — No critical vulnerabilities
-
-## Deployment Workflow
-
-### Environments
-
-| Environment | Branch | URL | Purpose |
-|-------------|--------|-----|---------|
-| **Development** | Local | `localhost:3000` | Developer machines |
-| **Staging** | `develop` | `staging.university.edu.in` | Integration testing, QA |
-| **Production** | `main` (tagged) | `thememath.university.edu.in` | Live university use |
-
-### Staging Deployment (Automatic)
-
-```mermaid
-graph LR
-    A[Push to develop] --> B[CI Pipeline]
-    B --> C{All Checks Pass?}
-    C -->|Yes| D[Deploy to Staging]
-    C -->|No| E[Notify Developers]
-    D --> F[Health Check]
-    F --> G[Smoke Tests]
-    G --> H[Ready for QA]
-```
-
-**Trigger:** Push to `develop` branch
-**Process:** 
-1. CI pipeline completes successfully
-2. SSH to staging server
-3. `git pull origin develop`
-3. Run `./deployment/update.sh`
-4. Health check `/health` endpoint
-5. Notify team via Discord/Slack
-
-### Production Deployment (Manual + Tagged)
-
-```mermaid
-graph LR
-    A[Create Release Tag] --> B[CI Pipeline]
-    B --> C{All Checks + E2E Pass?}
-    C -->|Yes| D[Deploy to Production]
-    C -->|No| E[Block Deployment]
-    D --> F[Health Check]
-    F --> G[Create GitHub Release]
-    G --> H[Notify Stakeholders]
-```
-
-**Trigger:** Push version tag (e.g., `v2.1.0`)
-**Prerequisites:**
-- All CI checks passing
-- E2E tests passing on staging
-- CHANGELOG.md updated
-- Database migrations reviewed
-
-**Process:**
-1. `git tag -a v2.1.0 -m "Release v2.1.0"`
-2. `git push origin v2.1.0`
-3. GitHub Actions runs full pipeline + E2E
-4. On success: deploys to production server
-5. Creates GitHub Release with auto-generated notes
-6. Health check + smoke tests
-7. Team notification
-
-### Rollback Procedure
-
-```bash
-# 1. Tag the rollback version
-git tag -a v2.0.1-rollback -m "Rollback to v2.0.1"
-git push origin v2.0.1-rollback
-
-# 2. Or manually on server
-ssh thememath@prod-server
-cd /opt/thememath
-git fetch --tags
-git checkout v2.0.1
-./deployment/update.sh
-
-# 3. Verify health
-./deployment/healthcheck.sh
-```
-
-## Release Workflow
-
-### Versioning
-
-We follow **Semantic Versioning** (MAJOR.MINOR.PATCH):
-
-| Version | When | Example |
-|---------|------|---------|
-| **MAJOR** | Breaking API changes, major DB schema changes | `2.0.0` → `3.0.0` |
-| **MINOR** | New features, backward-compatible | `2.0.0` → `2.1.0` |
-| **PATCH** | Bug fixes, security patches | `2.1.0` → `2.1.1` |
-
-### Release Checklist
-
-- [ ] All CI checks passing on `main`
-- [ ] E2E tests passing on staging
-- [ ] Database migrations tested and documented
-- [ ] CHANGELOG.md updated with:
-  - Added features
-  - Fixed bugs
-  - Breaking changes
-  - Security fixes
-- [ ] Version bumped in:
-  - `package.json` (root)
-  - `backend/app/core/config.py` (APP_VERSION)
-  - `frontend/package.json`
-- [ ] Release tag created: `git tag -a vX.Y.Z -m "Release vX.Y.Z"`
-- [ ] GitHub Release published with assets
-- [ ] Stakeholders notified
-- [ ] Post-deployment monitoring for 24h
-
-## Dependency Management
-
-### Automated Updates (Dependabot)
-
-Configured in `.github/dependabot.yml`:
-- **Weekly** (Mondays 09:00 UTC)
-- **Ecosystems:** pip (backend), npm (frontend), github-actions, docker
-- **PRs auto-assigned** to maintainers
-- **Labels** for easy filtering
-
-### Manual Dependency Review
-
-```bash
-# Backend
-cd backend
-source venv/bin/activate
-pip list --outdated
-pip-audit  # Security vulnerabilities
-
-# Frontend
-cd frontend
-npm outdated
-npm audit
-```
-
-### Security Policy
-
-- **Critical/High** CVEs: Patch within 48 hours
-- **Medium** CVEs: Patch within 1 week
-- **Low** CVEs: Patch in next scheduled release
-- All security patches released as PATCH versions
-
-## Issue & Project Management
-
-### GitHub Projects Board
-
-We use a Kanban board with columns:
-```
-Backlog → Ready → In Progress → In Review → Done
-```
-
-### Labels
-
-| Category | Labels |
-|----------|--------|
-| **Type** | `bug`, `feature`, `enhancement`, `docs`, `refactor`, `test` |
-| **Priority** | `critical`, `high`, `medium`, `low` |
-| **Area** | `backend`, `frontend`, `ai`, `database`, `deployment`, `security` |
-| **Status** | `needs-triage`, `blocked`, `ready-for-review`, `approved` |
-| **Size** | `xs`, `s`, `m`, `l`, `xl` |
-
-### Issue Templates
-
-Located in `.github/ISSUE_TEMPLATE/`:
-- `bug_report.yml` — Structured bug reporting
-- `feature_request.yml` — Feature proposals with acceptance criteria
-- `security_vulnerability.yml` — Private security reporting
-
----
 
 ## Contributing
 
