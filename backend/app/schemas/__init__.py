@@ -240,6 +240,19 @@ class UserBase(BaseSchema):
 class UserCreate(UserBase):
     password: str = Field(..., min_length=8, max_length=128)
 
+    @field_validator("password")
+    @classmethod
+    def validate_password_strength(cls, v: str) -> str:
+        if len(v) < 8:
+            raise ValueError("Password must be at least 8 characters")
+        if not any(c.isupper() for c in v):
+            raise ValueError("Password must contain at least one uppercase letter")
+        if not any(c.islower() for c in v):
+            raise ValueError("Password must contain at least one lowercase letter")
+        if not any(c.isdigit() for c in v):
+            raise ValueError("Password must contain at least one digit")
+        return v
+
 
 class UserUpdate(BaseSchema):
     email: Optional[EmailStr] = None
@@ -708,6 +721,26 @@ class OTPResponse(BaseSchema):
     message: str
     verification_id: Optional[UUID] = None
     expires_at: Optional[datetime] = None
+    student_token: Optional[str] = None
+
+
+class StudentQuestionResponse(BaseSchema):
+    """Question payload exposed to verified students (answers and solutions omitted)."""
+    id: UUID
+    campaign_id: UUID
+    question_number: int
+    category: str
+    difficulty: int
+    question_type: QuestionType
+    question_text: str
+    question_data: Dict[str, Any] = Field(default_factory=dict)
+    answer_type: AnswerType
+    marks: int
+    puzzle_category: Optional[PuzzleCategory] = None
+    puzzle_difficulty: Optional[PuzzleDifficulty] = None
+    puzzle_state: Dict[str, Any] = Field(default_factory=dict)
+    theme_adaptation: Optional[Dict[str, Any]] = None
+    themed_elements: Optional[Dict[str, Any]] = None
 
 
 # =============================================================================
@@ -720,10 +753,10 @@ class SubmissionAnswerRequest(BaseSchema):
 
 
 class SubmissionCreate(BaseSchema):
-    campaign_token: str
-    email: str
-    answers: List[SubmissionAnswerRequest]
-    time_taken_seconds: Optional[int] = None
+    campaign_token: str = Field(..., min_length=1, max_length=128)
+    email: Optional[EmailStr] = None
+    answers: List[SubmissionAnswerRequest] = Field(..., min_length=1, max_length=200)
+    time_taken_seconds: Optional[int] = Field(None, ge=0, le=86400)
 
 
 class SubmissionAnswerResponse(BaseSchema):

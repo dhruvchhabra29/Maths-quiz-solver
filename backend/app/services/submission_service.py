@@ -17,7 +17,18 @@ from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Campaign, CampaignStatus, QRToken, Question, QuestionStatus, Submission, SubmissionStatus, Student, EmailVerification
+from app.models import (
+    Campaign,
+    CampaignStatus,
+    EmailVerification,
+    QRToken,
+    Question,
+    QuestionStatus,
+    Student,
+    Submission,
+    SubmissionAnswer,
+    SubmissionStatus,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -53,9 +64,11 @@ async def get_campaign_and_token(db: AsyncSession, token: str) -> tuple[Campaign
     qr_token, campaign = row
     if not qr_token.is_active:
         raise HTTPException(status_code=403, detail="Campaign access revoked")
+    if qr_token.expires_at and qr_token.expires_at < datetime.now(timezone.utc):
+        raise HTTPException(status_code=403, detail="Campaign access expired")
     if campaign.status != CampaignStatus.PUBLISHED:
         raise HTTPException(status_code=403, detail="Campaign not published")
-    if campaign.submission_deadline and campaign.submission_deadline < func.now():
+    if campaign.submission_deadline and campaign.submission_deadline < datetime.now(timezone.utc):
         raise HTTPException(status_code=403, detail="Submission deadline has passed")
     return campaign, qr_token
 
@@ -95,6 +108,8 @@ async def create_submission(
     student_email: str,
     ip_address: Optional[str] = None,
     user_agent: Optional[str] = None,
+    time_taken_seconds: Optional[int] = None,
+    expected_campaign_id: Optional[str] = None,
 ) -> Submission:
     """Create an IN_PROGRESS submission for a verified student.
 
@@ -103,10 +118,25 @@ async def create_submission(
     (reused later during evaluation).
     """
     if not answers_payload:
-        raise ValueError("At least one answer is required")
+        raise HTTPException(status_code=400, detail="At least one answer is required")
 
     campaign, _ = await get_campaign_and_token(db, token)
+    if expected_campaign_id and str(campaign.id) != str(expected_campaign_id):
+        raise HTTPException(status_code=403, detail="Verification session not valid for this campaign")
     student = await get_verified_student(db, student_email, campaign)
+
+    # Enforce resubmission limits
+    existing_attempts = await db.scalar(
+        select(func.count(Submission.id)).where(
+            Submission.campaign_id == campaign.id,
+            Submission.student_id == student.id,
+        )
+    ) or 0
+    if existing_attempts > 0:
+        if not campaign.resubmission_allowed:
+            raise HTTPException(status_code=403, detail="Resubmissions are not allowed for this campaign")
+        if existing_attempts >= 1 + (campaign.max_resubmissions or 0):
+            raise HTTPException(status_code=403, detail="Maximum resubmission attempts reached")
 
     # Determine the next attempt number
     max_attempt = await db.scalar(
@@ -116,19 +146,55 @@ async def create_submission(
         )
     ) or 0
 
-    answers = _parse_answers(answers_payload)
+    try:
+        answers = _parse_answers(answers_payload)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
+    # Verify all submitted question_ids belong to this campaign and are approved
+    try:
+        question_uuids = [UUID(qid) for qid in answers.keys()]
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid question_id format")
+
+    questions_result = await db.execute(
+        select(Question).where(
+            Question.campaign_id == campaign.id,
+            Question.status == QuestionStatus.APPROVED,
+            Question.id.in_(question_uuids),
+        )
+    )
+    approved_questions = {str(q.id): q for q in questions_result.scalars().all()}
+    if len(approved_questions) != len(question_uuids):
+        raise HTTPException(status_code=400, detail="One or more questions do not belong to this campaign or are not approved")
+
+    now = datetime.now(timezone.utc)
     submission = Submission(
         campaign_id=campaign.id,
         student_id=student.id,
         attempt_number=max_attempt + 1,
         status=SubmissionStatus.IN_PROGRESS,
         answers=answers,
-        started_at=datetime.now(timezone.utc),
+        started_at=now,
+        submitted_at=now,
+        time_taken_seconds=time_taken_seconds,
         ip_address=ip_address,
         user_agent=user_agent,
     )
     db.add(submission)
+    await db.flush()
+
+    for qid, ans_text in answers.items():
+        q = approved_questions[qid]
+        db.add(
+            SubmissionAnswer(
+                submission_id=submission.id,
+                question_id=q.id,
+                answer=ans_text,
+                max_marks=q.marks,
+            )
+        )
+
     await db.commit()
     await db.refresh(submission)
     return submission

@@ -91,9 +91,12 @@ async def update_theme(
     if not theme:
         raise HTTPException(status_code=404, detail="Theme not found")
 
-    # Only allow updating custom themes
+    # Only allow updating custom themes owned by user (or super_admin)
     if not theme.is_custom:
         raise HTTPException(status_code=400, detail="Cannot modify system themes")
+
+    if current_user.role.value != "super_admin" and theme.created_by != UUID(current_user.id):
+        raise HTTPException(status_code=403, detail="Not authorized to modify this theme")
 
     update_data = theme_data.model_dump(exclude_unset=True)
     for field, value in update_data.items():
@@ -120,6 +123,9 @@ async def delete_theme(
 
     if not theme.is_custom:
         raise HTTPException(status_code=400, detail="Cannot delete system themes")
+
+    if current_user.role.value != "super_admin" and theme.created_by != UUID(current_user.id):
+        raise HTTPException(status_code=403, detail="Not authorized to delete this theme")
 
     await db.delete(theme)
     await db.commit()

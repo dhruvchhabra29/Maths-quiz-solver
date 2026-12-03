@@ -3,7 +3,7 @@ ThemeMath Backend - Core Configuration
 """
 from functools import lru_cache
 from typing import List, Optional
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -23,7 +23,7 @@ class Settings(BaseSettings):
     APP_NAME: str = "ThemeMath"
     APP_VERSION: str = "2.0.0"
     ENVIRONMENT: str = "development"
-    DEBUG: bool = True
+    DEBUG: bool = False
     SECRET_KEY: str = Field(..., min_length=32)
     API_V1_PREFIX: str = "/api/v1"
 
@@ -168,6 +168,20 @@ class Settings(BaseSettings):
         # EMAIL_VERIFICATION_DOMAIN_ALLOWLIST is already parsed to a list
         # by the field validator
         return self.EMAIL_VERIFICATION_DOMAIN_ALLOWLIST
+
+    @model_validator(mode="after")
+    def validate_security_settings(self) -> "Settings":
+        """Enforce safe CORS and production security defaults."""
+        if self.CORS_ALLOW_CREDENTIALS and "*" in self.CORS_ORIGINS:
+            raise ValueError("CORS_ORIGINS cannot contain '*' when CORS_ALLOW_CREDENTIALS is enabled")
+        if self.ENVIRONMENT.lower() == "production":
+            if self.DEBUG:
+                raise ValueError("DEBUG must be False in production")
+            if not self.SESSION_COOKIE_SECURE:
+                raise ValueError("SESSION_COOKIE_SECURE must be True in production")
+            if "change-in-production" in self.SECRET_KEY:
+                raise ValueError("SECRET_KEY must not use the example placeholder in production")
+        return self
 
 
 @lru_cache

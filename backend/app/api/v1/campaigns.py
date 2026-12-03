@@ -112,23 +112,51 @@ async def get_campaign_stats(
     current_user: CurrentUser = Depends(require_permission(Permission.VIEW_ANALYTICS)),
     db: AsyncSession = Depends(get_db),
 ):
-    """Get overall campaign statistics."""
+    """Get overall campaign statistics (scoped to creator unless super_admin)."""
     from app.models import Question, Submission, Student
 
-    total_campaigns = await db.scalar(select(func.count(Campaign.id))) or 0
+    is_super_admin = current_user.role.value == "super_admin"
+    creator_uuid = UUID(current_user.id)
+
+    campaign_filter = [] if is_super_admin else [Campaign.creator_id == creator_uuid]
+    owned_campaign_ids = select(Campaign.id).where(*campaign_filter)
+
+    total_campaigns = await db.scalar(
+        select(func.count(Campaign.id)).where(*campaign_filter)
+    ) or 0
     active_campaigns = await db.scalar(
-        select(func.count(Campaign.id)).where(Campaign.status == CampaignStatus.PUBLISHED)
+        select(func.count(Campaign.id)).where(
+            *campaign_filter, Campaign.status == CampaignStatus.PUBLISHED
+        )
     ) or 0
     draft_campaigns = await db.scalar(
-        select(func.count(Campaign.id)).where(Campaign.status == CampaignStatus.DRAFT)
+        select(func.count(Campaign.id)).where(
+            *campaign_filter, Campaign.status == CampaignStatus.DRAFT
+        )
     ) or 0
-    total_questions = await db.scalar(select(func.count(Question.id))) or 0
-    total_students = await db.scalar(select(func.count(Student.id)).where(Student.is_verified == True)) or 0
-    total_submissions = await db.scalar(select(func.count(Submission.id))) or 0
+    total_questions = await db.scalar(
+        select(func.count(Question.id)).where(Question.campaign_id.in_(owned_campaign_ids))
+    ) or 0
+    if is_super_admin:
+        total_students = await db.scalar(
+            select(func.count(Student.id)).where(Student.is_verified == True)
+        ) or 0
+    else:
+        total_students = await db.scalar(
+            select(func.count(func.distinct(Submission.student_id))).where(
+                Submission.campaign_id.in_(owned_campaign_ids)
+            )
+        ) or 0
+    total_submissions = await db.scalar(
+        select(func.count(Submission.id)).where(Submission.campaign_id.in_(owned_campaign_ids))
+    ) or 0
 
     # Average score
     avg_score_result = await db.execute(
-        select(func.avg(Submission.percentage)).where(Submission.status == "evaluated")
+        select(func.avg(Submission.percentage)).where(
+            Submission.campaign_id.in_(owned_campaign_ids),
+            Submission.status == "evaluated",
+        )
     )
     average_score = avg_score_result.scalar() or 0.0
 
@@ -242,6 +270,9 @@ async def publish_campaign(
     if not campaign:
         raise HTTPException(status_code=404, detail="Campaign not found")
 
+    if current_user.role.value != "super_admin" and campaign.creator_id != UUID(current_user.id):
+        raise HTTPException(status_code=403, detail="Not authorized to publish this campaign")
+
     if campaign.status not in [CampaignStatus.APPROVED, CampaignStatus.DRAFT, CampaignStatus.REVIEW]:
         raise HTTPException(
             status_code=400,
@@ -283,6 +314,9 @@ async def close_campaign(
     if not campaign:
         raise HTTPException(status_code=404, detail="Campaign not found")
 
+    if current_user.role.value != "super_admin" and campaign.creator_id != UUID(current_user.id):
+        raise HTTPException(status_code=403, detail="Not authorized to close this campaign")
+
     if campaign.status != CampaignStatus.PUBLISHED:
         raise HTTPException(
             status_code=400,
@@ -310,6 +344,9 @@ async def archive_campaign(
     if not campaign:
         raise HTTPException(status_code=404, detail="Campaign not found")
 
+    if current_user.role.value != "super_admin" and campaign.creator_id != UUID(current_user.id):
+        raise HTTPException(status_code=403, detail="Not authorized to archive this campaign")
+
     campaign.status = CampaignStatus.ARCHIVED
     await db.commit()
     await db.refresh(campaign)
@@ -329,6 +366,9 @@ async def duplicate_campaign(
 
     if not campaign:
         raise HTTPException(status_code=404, detail="Campaign not found")
+
+    if current_user.role.value != "super_admin" and campaign.creator_id != UUID(current_user.id):
+        raise HTTPException(status_code=403, detail="Not authorized to duplicate this campaign")
 
     # Create new campaign with same data but as draft
     new_campaign = Campaign(
@@ -379,6 +419,9 @@ async def delete_campaign(
 
     if not campaign:
         raise HTTPException(status_code=404, detail="Campaign not found")
+
+    if current_user.role.value != "super_admin" and campaign.creator_id != UUID(current_user.id):
+        raise HTTPException(status_code=403, detail="Not authorized to delete this campaign")
 
     if campaign.status not in [CampaignStatus.DRAFT, CampaignStatus.ARCHIVED]:
         raise HTTPException(

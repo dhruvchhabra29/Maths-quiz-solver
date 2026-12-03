@@ -38,27 +38,50 @@ async def get_overview_analytics(
     current_user: CurrentUser = Depends(require_permission(Permission.VIEW_ANALYTICS)),
     db: AsyncSession = Depends(get_db),
 ):
-    """Get overview analytics for dashboard."""
+    """Get overview analytics for dashboard (scoped to creator unless super_admin)."""
+    is_super_admin = current_user.role.value == "super_admin"
+    creator_uuid = UUID(current_user.id)
+    campaign_filter = [] if is_super_admin else [Campaign.creator_id == creator_uuid]
+    owned_campaign_ids = select(Campaign.id).where(*campaign_filter)
+
     # Total campaigns
-    total_campaigns = await db.scalar(select(func.count(Campaign.id))) or 0
+    total_campaigns = await db.scalar(
+        select(func.count(Campaign.id)).where(*campaign_filter)
+    ) or 0
     active_campaigns = await db.scalar(
-        select(func.count(Campaign.id)).where(Campaign.status == CampaignStatus.PUBLISHED)
+        select(func.count(Campaign.id)).where(
+            *campaign_filter, Campaign.status == CampaignStatus.PUBLISHED
+        )
     ) or 0
 
     # Total questions
-    total_questions = await db.scalar(select(func.count(Question.id))) or 0
-
-    # Total students
-    total_students = await db.scalar(
-        select(func.count(Student.id)).where(Student.is_verified == True)
+    total_questions = await db.scalar(
+        select(func.count(Question.id)).where(Question.campaign_id.in_(owned_campaign_ids))
     ) or 0
 
+    # Total students
+    if is_super_admin:
+        total_students = await db.scalar(
+            select(func.count(Student.id)).where(Student.is_verified == True)
+        ) or 0
+    else:
+        total_students = await db.scalar(
+            select(func.count(func.distinct(Submission.student_id))).where(
+                Submission.campaign_id.in_(owned_campaign_ids)
+            )
+        ) or 0
+
     # Total submissions
-    total_submissions = await db.scalar(select(func.count(Submission.id))) or 0
+    total_submissions = await db.scalar(
+        select(func.count(Submission.id)).where(Submission.campaign_id.in_(owned_campaign_ids))
+    ) or 0
 
     # Average score
     avg_score_result = await db.execute(
-        select(func.avg(Submission.percentage)).where(Submission.status == SubmissionStatus.EVALUATED)
+        select(func.avg(Submission.percentage)).where(
+            Submission.campaign_id.in_(owned_campaign_ids),
+            Submission.status == SubmissionStatus.EVALUATED,
+        )
     )
     average_score = float(avg_score_result.scalar() or 0.0)
 
@@ -73,8 +96,9 @@ async def get_overview_analytics(
             func.count(Submission.id).label("count")
         )
         .where(
+            Submission.campaign_id.in_(owned_campaign_ids),
             Submission.submitted_at >= thirty_days_ago,
-            Submission.status == SubmissionStatus.SUBMITTED
+            Submission.status == SubmissionStatus.SUBMITTED,
         )
         .group_by(func.date(Submission.submitted_at))
         .order_by(func.date(Submission.submitted_at))
@@ -87,6 +111,7 @@ async def get_overview_analytics(
     # Theme popularity
     theme_result = await db.execute(
         select(Campaign.theme, func.count(Campaign.id).label("count"))
+        .where(*campaign_filter)
         .group_by(Campaign.theme)
         .order_by(func.count(Campaign.id).desc())
         .limit(10)
@@ -99,6 +124,7 @@ async def get_overview_analytics(
     # Difficulty distribution
     diff_result = await db.execute(
         select(Campaign.difficulty_level, func.count(Campaign.id).label("count"))
+        .where(*campaign_filter)
         .group_by(Campaign.difficulty_level)
         .order_by(Campaign.difficulty_level)
     )
@@ -113,7 +139,10 @@ async def get_overview_analytics(
             func.floor(Submission.percentage / 10) * 10,  # Group by 10% brackets
             func.count(Submission.id)
         )
-        .where(Submission.status == SubmissionStatus.EVALUATED)
+        .where(
+            Submission.campaign_id.in_(owned_campaign_ids),
+            Submission.status == SubmissionStatus.EVALUATED,
+        )
         .group_by(func.floor(Submission.percentage / 10))
         .order_by(func.floor(Submission.percentage / 10))
     )

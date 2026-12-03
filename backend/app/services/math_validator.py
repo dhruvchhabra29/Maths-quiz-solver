@@ -32,6 +32,25 @@ class MathValidator:
 
     def __init__(self):
         self.transformations = standard_transformations + (implicit_multiplication_application,)
+        self._max_expr_length = 500
+        self._disallowed_expr_pattern = re.compile(
+            r"(__|import|eval|exec|compile|open|getattr|setattr|delattr|globals|locals|lambda|breakpoint|\.[a-zA-Z_])",
+            re.IGNORECASE,
+        )
+
+    def _safe_parse_expr(self, expression: str):
+        """Parse a mathematical expression with input bounds and safety checks."""
+        expr_str = expression.strip()
+        if not expr_str or len(expr_str) > self._max_expr_length:
+            raise ValueError("Expression is empty or exceeds maximum length")
+        if self._disallowed_expr_pattern.search(expr_str):
+            raise ValueError("Expression contains disallowed tokens")
+        # Guard against exponentiation / factorial DoS (e.g. 9**9**9**9)
+        if expr_str.count("**") > 2 or expr_str.count("^") > 2:
+            raise ValueError("Expression exponent nesting exceeds safe limit")
+        if re.search(r"(\*\*|\^)\s*\d{3,}", expr_str):
+            raise ValueError("Exponent too large")
+        return parse_expr(expr_str, transformations=self.transformations)
 
     def validate_question(self, question: Dict[str, Any]) -> ValidationResult:
         """Validate a complete question."""
@@ -124,10 +143,8 @@ class MathValidator:
                 return ParsedAnswer(value=value, answer_type=answer_type, is_valid=True)
 
             elif answer_type == AnswerType.EXPRESSION:
-                # Parse algebraic expression
-                expr = parse_expr(answer, transformations=self.transformations)
-                # Check for undefined symbols
-                free_symbols = expr.free_symbols
+                # Parse algebraic expression safely
+                expr = self._safe_parse_expr(answer)
                 return ParsedAnswer(value=expr, answer_type=answer_type, is_valid=True)
 
             elif answer_type == AnswerType.CHOICE:
@@ -214,7 +231,7 @@ class MathValidator:
                 if expr_str and any(op in expr_str for op in ['+', '-', '*', '/']):
                     try:
                         # Safely evaluate
-                        expr = parse_expr(expr_str, transformations=self.transformations)
+                        expr = self._safe_parse_expr(expr_str)
                         result = expr.evalf()
                         expected = self._parse_answer_value(correct_answer, answer_type)
                         if expected is not None:
@@ -360,7 +377,7 @@ class MathValidator:
     def evaluate_expression(self, expression: str) -> Optional[float]:
         """Safely evaluate a mathematical expression."""
         try:
-            expr = parse_expr(expression, transformations=self.transformations)
+            expr = self._safe_parse_expr(expression)
             result = expr.evalf()
             return float(result)
         except Exception:

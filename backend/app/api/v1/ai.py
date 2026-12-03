@@ -10,6 +10,7 @@ from app.core.config import get_settings
 from app.services.ai.orchestrator import AIOrchestrator
 from app.core.database import get_db
 from app.core.permissions import CurrentUser, Permission, get_current_user, require_permission
+from app.core.security import decrypt_secret, encrypt_secret, mask_secret
 from app.models import AIRequest, AIProvider, AIRequestStatus, SystemSetting
 from app.schemas import (
     AIProviderConfig,
@@ -31,12 +32,14 @@ async def get_ai_config(
 ):
     """Get current AI provider configuration."""
     # Get settings from database
-    openrouter_key = await db.scalar(
+    openrouter_key_raw = await db.scalar(
         select(SystemSetting.value).where(SystemSetting.key == "openrouter_api_key")
     )
-    anthropic_key = await db.scalar(
+    anthropic_key_raw = await db.scalar(
         select(SystemSetting.value).where(SystemSetting.key == "anthropic_api_key")
     )
+    openrouter_key = decrypt_secret(openrouter_key_raw) if openrouter_key_raw else None
+    anthropic_key = decrypt_secret(anthropic_key_raw) if anthropic_key_raw else None
 
     openrouter_model = await db.scalar(
         select(SystemSetting.value).where(SystemSetting.key == "openrouter_model")
@@ -98,7 +101,7 @@ async def update_ai_config(
     # Update OpenRouter settings
     if config.openrouter:
         if config.openrouter.api_key and not config.openrouter.api_key.startswith("***"):
-            await upsert_setting(db, "openrouter_api_key", config.openrouter.api_key)
+            await upsert_setting(db, "openrouter_api_key", encrypt_secret(config.openrouter.api_key))
         if config.openrouter.model:
             await upsert_setting(db, "openrouter_model", config.openrouter.model)
         if config.openrouter.enabled is not None:
@@ -107,7 +110,7 @@ async def update_ai_config(
     # Update Anthropic settings
     if config.anthropic:
         if config.anthropic.api_key and not config.anthropic.api_key.startswith("***"):
-            await upsert_setting(db, "anthropic_api_key", config.anthropic.api_key)
+            await upsert_setting(db, "anthropic_api_key", encrypt_secret(config.anthropic.api_key))
         if config.anthropic.model:
             await upsert_setting(db, "anthropic_model", config.anthropic.model)
         if config.anthropic.enabled is not None:
@@ -203,13 +206,31 @@ async def get_ai_requests(
     count_query = select(func.count()).select_from(query.subquery())
     total = await db.scalar(count_query) or 0
 
-    # Paginate
+    # Paginate (cap page_size)
+    page = max(1, page)
+    page_size = min(max(1, page_size), 100)
     query = query.offset((page - 1) * page_size).limit(page_size)
     result = await db.execute(query)
     requests = result.scalars().all()
 
     return {
-        "requests": [r for r in requests],
+        "requests": [
+            {
+                "id": str(r.id),
+                "user_id": str(r.user_id) if r.user_id else None,
+                "campaign_id": str(r.campaign_id) if r.campaign_id else None,
+                "provider": r.provider.value if r.provider else None,
+                "model": r.model,
+                "request_type": r.request_type,
+                "status": r.status.value if r.status else None,
+                "total_tokens": r.total_tokens,
+                "estimated_cost": r.estimated_cost,
+                "fallback_used": r.fallback_used,
+                "request_duration_ms": r.request_duration_ms,
+                "created_at": r.created_at,
+            }
+            for r in requests
+        ],
         "total": total,
         "page": page,
         "page_size": page_size,
@@ -225,18 +246,5 @@ async def upsert_setting(db: AsyncSession, key: str, value: str):
         setting.value = value
         setting.updated_at = func.now()
     else:
-        setting = SystemSetting(key=key, value=value, value_type="string")
+        setting = SystemSetting(key=key, value=value, value_type="string", is_public=False)
         db.add(setting)
-
-
-def mask_secret(secret: str | None, visible_chars: int = 4) -> str | None:
-    """Mask a secret for display."""
-    if not secret:
-        return None
-    if len(secret) <= visible_chars * 2:
-        return "*" * len(secret)
-    return secret[:visible_chars] + "*" * (len(secret) - visible_chars * 2) + secret[-visible_chars:]
-
-
-# Import func for timestamps
-from sqlalchemy import func

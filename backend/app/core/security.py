@@ -2,10 +2,13 @@
 ThemeMath Backend - Security Utilities
 Password hashing, JWT tokens, and cryptographic utilities.
 """
+import base64
+import hmac
 import secrets
 import hashlib
 from datetime import datetime, timedelta, timezone
 from typing import Optional, Dict, Any
+from cryptography.fernet import Fernet, InvalidToken
 from passlib.context import CryptContext
 from jose import jwt, JWTError
 from pydantic import SecretStr
@@ -75,6 +78,8 @@ def create_refresh_token(
 
 def decode_token(token: str) -> Optional[Dict[str, Any]]:
     """Decode and validate a JWT token."""
+    if not token or len(token) > 4096:
+        return None
     try:
         payload = jwt.decode(token, settings.SECRET_KEY, algorithms=["HS256"])
         return payload
@@ -87,9 +92,28 @@ def verify_token(token: str, token_type: str = "access") -> Optional[Dict[str, A
     payload = decode_token(token)
     if not payload:
         return None
-    if payload.get("type") != token_type:
+    if not secrets.compare_digest(str(payload.get("type", "")), token_type):
         return None
     return payload
+
+
+def create_student_session_token(
+    student_id: str,
+    email: str,
+    campaign_id: Optional[str] = None,
+    expires_delta: Optional[timedelta] = None,
+) -> str:
+    """Create a scoped, signed JWT token for an OTP-verified student."""
+    expire = datetime.now(timezone.utc) + (expires_delta or timedelta(hours=4))
+    payload: Dict[str, Any] = {
+        "sub": str(student_id),
+        "email": email.lower().strip(),
+        "type": "student_session",
+        "exp": expire,
+    }
+    if campaign_id:
+        payload["campaign_id"] = str(campaign_id)
+    return jwt.encode(payload, settings.SECRET_KEY, algorithm="HS256")
 
 
 def generate_secure_token(length: int = 32) -> str:
@@ -103,13 +127,46 @@ def generate_otp(length: int = 6) -> str:
 
 
 def hash_otp(otp: str) -> str:
-    """Hash an OTP for storage (SHA-256)."""
-    return hashlib.sha256(otp.encode()).hexdigest()
+    """Hash an OTP using HMAC-SHA256 keyed with SECRET_KEY."""
+    return hmac.new(
+        settings.SECRET_KEY.encode("utf-8"),
+        otp.encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
 
 
 def verify_otp(otp: str, otp_hash: str) -> bool:
-    """Verify an OTP against its hash."""
-    return hash_otp(otp) == otp_hash
+    """Verify an OTP against its HMAC hash using constant-time comparison."""
+    expected = hash_otp(otp)
+    return secrets.compare_digest(expected, otp_hash)
+
+
+def _get_fernet() -> Fernet:
+    """Derive a Fernet key from SECRET_KEY for encrypting stored secrets."""
+    digest = hashlib.sha256(f"thememath-secret-box:{settings.SECRET_KEY}".encode("utf-8")).digest()
+    return Fernet(base64.urlsafe_b64encode(digest))
+
+
+def encrypt_secret(plaintext: str) -> str:
+    """Encrypt a secret value for database storage."""
+    if not plaintext:
+        return ""
+    if plaintext.startswith("enc:"):
+        return plaintext
+    token = _get_fernet().encrypt(plaintext.encode("utf-8")).decode("ascii")
+    return f"enc:{token}"
+
+
+def decrypt_secret(ciphertext: str) -> str:
+    """Decrypt a secret value from database storage."""
+    if not ciphertext:
+        return ""
+    if not ciphertext.startswith("enc:"):
+        return ciphertext
+    try:
+        return _get_fernet().decrypt(ciphertext[4:].encode("ascii")).decode("utf-8")
+    except InvalidToken:
+        return ""
 
 
 def generate_qr_token() -> str:

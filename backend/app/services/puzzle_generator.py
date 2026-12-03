@@ -5,9 +5,11 @@ Orchestrates standard math question generation (PuzzleGeneratorService), default
 system seeding (seed_default_data), and multi-type puzzle generation (PuzzleGenerator).
 """
 
+import ast
 import hashlib
 import json
 import logging
+import operator
 import random
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -449,7 +451,7 @@ class PuzzleGenerator:
         config = await self.config_service.get_config(puzzle_type, puzzle_difficulty)
 
         # Try AI generation first
-        puzzle = await self._generate_with_ai(campaign, puzzle_type, question_number, config)
+        puzzle = await self._generate_with_ai(campaign, puzzle_type, question_number, config, user_id=user_id)
 
         # Fallback to template-based
         if not puzzle:
@@ -512,6 +514,7 @@ class PuzzleGenerator:
         puzzle_type: QuestionType,
         question_number: int,
         config: Optional[PuzzleConfig],
+        user_id: Optional[UUID] = None,
     ) -> Optional[GeneratedPuzzle]:
         """Generate puzzle using AI."""
         try:
@@ -535,7 +538,11 @@ class PuzzleGenerator:
                 custom_prompt=prompt,
             )
 
-            result = await self.ai_orchestrator.generate_questions(request, user_id=campaign.creator_id, campaign_id=campaign.id)
+            result = await self.ai_orchestrator.generate_questions(
+                request,
+                user_id=user_id or campaign.creator_id,
+                campaign_id=campaign.id,
+            )
 
             if result.questions:
                 q = result.questions[0]
@@ -977,7 +984,8 @@ IMPORTANT:
         vars["theme"] = campaign.theme
 
         story = template["story"].format(**vars)
-        answer = eval(template["answer"].format(**vars))
+        answer_val = self._safe_eval_arithmetic(template["answer"].format(**vars))
+        answer = int(answer_val) if isinstance(answer_val, float) and answer_val.is_integer() else answer_val
 
         return GeneratedPuzzle(
             question_type=QuestionType.MATH_RIDDLE,
@@ -1048,3 +1056,30 @@ IMPORTANT:
             puzzle.themed_elements.update(theme_elements[campaign.theme])
 
         return puzzle
+
+    @staticmethod
+    def _safe_eval_arithmetic(expression: str) -> float | int:
+        """Safely evaluate basic arithmetic expressions without eval()."""
+        ops = {
+            ast.Add: operator.add,
+            ast.Sub: operator.sub,
+            ast.Mult: operator.mul,
+            ast.Div: operator.truediv,
+            ast.FloorDiv: operator.floordiv,
+            ast.Mod: operator.mod,
+        }
+        unary_ops = {ast.UAdd: operator.pos, ast.USub: operator.neg}
+
+        def _eval_node(node: ast.AST) -> float | int:
+            if isinstance(node, ast.Expression):
+                return _eval_node(node.body)
+            if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
+                return node.value
+            if isinstance(node, ast.UnaryOp) and type(node.op) in unary_ops:
+                return unary_ops[type(node.op)](_eval_node(node.operand))
+            if isinstance(node, ast.BinOp) and type(node.op) in ops:
+                return ops[type(node.op)](_eval_node(node.left), _eval_node(node.right))
+            raise ValueError(f"Unsupported arithmetic node: {type(node).__name__}")
+
+        tree = ast.parse(expression, mode="eval")
+        return _eval_node(tree)

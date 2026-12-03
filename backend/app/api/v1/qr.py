@@ -1,6 +1,7 @@
 """
 ThemeMath Backend - QR Codes API Routes
 """
+from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
@@ -233,7 +234,7 @@ async def validate_qr_token(
     if not qr_token.is_active:
         raise HTTPException(status_code=403, detail="Campaign access revoked")
 
-    if qr_token.expires_at and qr_token.expires_at < func.now():
+    if qr_token.expires_at and qr_token.expires_at < datetime.now(timezone.utc):
         raise HTTPException(status_code=403, detail="Campaign expired")
 
     if campaign.status != CampaignStatus.PUBLISHED:

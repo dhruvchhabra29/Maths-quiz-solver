@@ -2,18 +2,17 @@
 ThemeMath Backend - Web Image Sourcing Service
 Fetches and caches images from the web for posters and puzzle themes.
 """
+import asyncio
 import hashlib
+import ipaddress
 import logging
-import mimetypes
-import os
-import re
+import socket
 from pathlib import Path
 from typing import Dict, List, Optional, Any
 from uuid import UUID
-from urllib.parse import urljoin, urlparse
+from urllib.parse import urlparse
 
-import aiohttp
-import aiofiles
+import httpx
 from PIL import Image
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -48,6 +47,42 @@ class WebImageService:
             "brilliant.org",
             "khanacademy.org",
         ]
+        self._allowed_content_types = {
+            "image/jpeg": ".jpg",
+            "image/jpg": ".jpg",
+            "image/png": ".png",
+            "image/webp": ".webp",
+        }
+        self._max_image_bytes = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024
+
+    def _validate_image_url(self, url: str) -> bool:
+        """Validate URL against SSRF: HTTPS only, trusted domain, and public IP resolution."""
+        parsed = urlparse(url)
+        if parsed.scheme != "https" or not parsed.hostname:
+            return False
+
+        hostname = parsed.hostname.lower().rstrip(".")
+        if not any(hostname == d or hostname.endswith(f".{d}") for d in self.trusted_domains):
+            return False
+
+        try:
+            addr_info = socket.getaddrinfo(hostname, parsed.port or 443, type=socket.SOCK_STREAM)
+        except socket.gaierror:
+            return False
+
+        for _, _, _, _, sockaddr in addr_info:
+            ip = ipaddress.ip_address(sockaddr[0])
+            if (
+                ip.is_private
+                or ip.is_loopback
+                or ip.is_link_local
+                or ip.is_multicast
+                or ip.is_reserved
+                or ip.is_unspecified
+            ):
+                return False
+
+        return True
 
         # Search APIs (would need API keys in production)
         self.search_apis = {
@@ -254,46 +289,64 @@ class WebImageService:
         return filtered[:limit]
 
     async def download_image(self, image_id: UUID) -> Optional[str]:
-        """Download and cache image locally."""
+        """Download and cache image locally with SSRF, size, and format validation."""
         result = await self.db.execute(select(WebImageSource).where(WebImageSource.id == image_id))
         img = result.scalar_one_or_none()
 
         if not img or img.local_path:
             return img.local_path if img else None
 
+        if not self._validate_image_url(img.image_url):
+            logger.warning("Blocked untrusted or unsafe image URL for image_id=%s", image_id)
+            return None
+
         try:
-            async with aiohttp.ClientSession() as session:
-                async with session.get(img.image_url) as response:
-                    if response.status != 200:
+            async with httpx.AsyncClient(timeout=15.0, follow_redirects=False) as client:
+                async with client.stream("GET", img.image_url) as response:
+                    if response.status_code != 200:
                         return None
 
-                    content = await response.read()
+                    content_type = response.headers.get("Content-Type", "").split(";")[0].strip().lower()
+                    ext = self._allowed_content_types.get(content_type)
+                    if not ext:
+                        logger.warning("Rejected disallowed image content-type %r", content_type)
+                        return None
 
-                    # Determine format
-                    content_type = response.headers.get("Content-Type", "")
-                    ext = mimetypes.guess_extension(content_type) or ".jpg"
+                    chunks = []
+                    total_bytes = 0
+                    async for chunk in response.aiter_bytes(chunk_size=65536):
+                        total_bytes += len(chunk)
+                        if total_bytes > self._max_image_bytes:
+                            logger.warning("Rejected oversized image download (%d bytes)", total_bytes)
+                            return None
+                        chunks.append(chunk)
+                    content = b"".join(chunks)
 
-                    # Save locally
-                    filename = f"{img.id}{ext}"
-                    local_path = self.cache_dir / filename
+            filename = f"{img.id}{ext}"
+            local_path = (self.cache_dir / filename).resolve()
+            if not local_path.is_relative_to(self.cache_dir.resolve()):
+                return None
 
-                    async with aiofiles.open(local_path, "wb") as f:
-                        await f.write(content)
+            await asyncio.to_thread(local_path.write_bytes, content)
 
-                    # Verify image
-                    try:
-                        with Image.open(local_path) as im:
-                            img.width = im.width
-                            img.height = im.height
-                            img.format = im.format
-                            img.file_size = len(content)
-                    except Exception:
-                        pass
+            # Verify valid image payload; remove file if verification fails
+            try:
+                with Image.open(local_path) as im:
+                    im.verify()
+                with Image.open(local_path) as im:
+                    img.width = im.width
+                    img.height = im.height
+                    img.format = im.format
+                    img.file_size = len(content)
+            except Exception:
+                await asyncio.to_thread(local_path.unlink, missing_ok=True)
+                logger.warning("Downloaded file failed image verification for %s", image_id)
+                return None
 
-                    img.local_path = str(local_path)
-                    await self.db.commit()
+            img.local_path = str(local_path)
+            await self.db.commit()
 
-                    return str(local_path)
+            return str(local_path)
 
         except Exception as e:
             logger.error(f"Failed to download image {image_id}: {e}")
