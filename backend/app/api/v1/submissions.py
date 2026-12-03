@@ -2,14 +2,20 @@
 ThemeMath Backend - Submissions API Routes
 """
 from typing import Optional, List
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+from fastapi import APIRouter, Depends, HTTPException, status, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from uuid import UUID
 from datetime import datetime, timezone
 
 from app.core.database import get_db
-from app.core.permissions import CurrentUser, Permission, get_current_user, require_permission
+from app.core.permissions import (
+    CurrentUser,
+    Permission,
+    get_current_user,
+    get_verified_student_token_payload,
+    require_permission,
+)
 from app.models import (
     Submission,
     SubmissionStatus,
@@ -30,6 +36,7 @@ from app.schemas import (
     SubmissionAnswerRequest,
     PaginationParams,
 )
+from app.services.submission_service import create_submission
 
 router = APIRouter()
 
@@ -37,34 +44,53 @@ router = APIRouter()
 @router.post("", response_model=SubmissionResponse, status_code=status.HTTP_201_CREATED, summary="Submit answers")
 async def submit_answers(
     submission_data: SubmissionCreate,
+    request: Request,
+    student_payload: dict = Depends(get_verified_student_token_payload),
     db: AsyncSession = Depends(get_db),
 ):
-    """Submit student answers for a campaign."""
-    # Validate QR token
-    qr_result = await db.execute(
-        select(QRToken, Campaign)
-        .join(Campaign, QRToken.campaign_id == Campaign.id)
-        .where(QRToken.token == submission_data.campaign_token)
+    """Submit student answers for a campaign.
+
+    Requires a verified student session token; binds submission to the
+    authenticated student identity and validates QR token, campaign, and deadline.
+    """
+    session_email = str(student_payload["email"]).lower().strip()
+    if submission_data.email and submission_data.email.lower().strip() != session_email:
+        raise HTTPException(status_code=403, detail="Email does not match verified session")
+
+    # Validate QR token + campaign + deadline (delegated)
+    submission = await create_submission(
+        db,
+        token=submission_data.campaign_token,
+        answers_payload=[
+            {"question_id": str(answer.question_id), "answer": answer.answer}
+            for answer in submission_data.answers
+        ],
+        student_email=session_email,
+        ip_address=request.client.host if request.client else None,
+        user_agent=request.headers.get("user-agent"),
+        time_taken_seconds=submission_data.time_taken_seconds,
+        expected_campaign_id=student_payload.get("campaign_id"),
     )
-    qr_row = qr_result.first()
 
-    if not qr_row:
-        raise HTTPException(status_code=404, detail="Invalid campaign token")
+    campaign_title = await db.scalar(
+        select(Campaign.title).where(Campaign.id == submission.campaign_id)
+    ) or ""
 
-    qr_token, campaign = qr_row
-
-    if not qr_token.is_active or campaign.status != CampaignStatus.PUBLISHED:
-        raise HTTPException(status_code=403, detail="Campaign not accepting submissions")
-
-    # Check deadline
-    if campaign.submission_deadline and campaign.submission_deadline < func.now():
-        raise HTTPException(status_code=403, detail="Submission deadline has passed")
-
-    # Find student by email from verified session
-    # In a real implementation, this would come from a verified session/token
-    # For now, we'll require email in the submission
-    # TODO: Implement proper student session management
-    raise HTTPException(status_code=501, detail="Student session management not implemented - see services/submission_service.py")
+    return SubmissionResponse(
+        id=submission.id,
+        campaign_id=submission.campaign_id,
+        campaign_title=campaign_title,
+        student_id=submission.student_id,
+        attempt_number=submission.attempt_number,
+        status=submission.status,
+        score=None,
+        max_score=None,
+        percentage=None,
+        submitted_at=submission.submitted_at,
+        evaluated_at=None,
+        time_taken_seconds=submission_data.time_taken_seconds,
+        answers=[],
+    )
 
 
 @router.get("/campaign/{campaign_id}", response_model=SubmissionListResponse, summary="List submissions for campaign (admin)")
@@ -230,17 +256,17 @@ async def evaluate_submission(
 
 @router.get("/student/me", response_model=List[SubmissionResponse], summary="Get my submissions")
 async def get_my_submissions(
-    email: str = Query(...),
+    student_payload: dict = Depends(get_verified_student_token_payload),
     db: AsyncSession = Depends(get_db),
 ):
-    """Get submissions for the current student."""
-    email = email.lower().strip()
+    """Get submissions for the currently authenticated student session."""
+    email = str(student_payload["email"]).lower().strip()
 
     student_result = await db.execute(select(Student).where(Student.email == email))
     student = student_result.scalar_one_or_none()
 
-    if not student:
-        raise HTTPException(status_code=404, detail="Student not found")
+    if not student or not student.is_verified:
+        raise HTTPException(status_code=403, detail="Verified student not found")
 
     result = await db.execute(
         select(Submission, Campaign.title)

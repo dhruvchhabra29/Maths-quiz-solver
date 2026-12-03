@@ -4,6 +4,7 @@ Handles LaTeX compilation and PDF generation.
 """
 import os
 import logging
+import re
 import subprocess
 import tempfile
 from pathlib import Path
@@ -13,6 +14,24 @@ from app.core.config import get_settings
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
+
+_LATEX_SPECIAL_CHARS = {
+    "\\": r"\textbackslash{}",
+    "&": r"\&",
+    "%": r"\%",
+    "$": r"\$",
+    "#": r"\#",
+    "_": r"\_",
+    "{": r"\{",
+    "}": r"\}",
+    "~": r"\textasciitilde{}",
+    "^": r"\textasciicircum{}",
+}
+_LATEX_ESCAPE_RE = re.compile("|".join(re.escape(k) for k in _LATEX_SPECIAL_CHARS))
+_DANGEROUS_LATEX_RE = re.compile(
+    r"\\(?:write18|immediate|openin|openout|newwrite|newread|input|include|catcode|read|closein|closeout)\b",
+    re.IGNORECASE,
+)
 
 
 class LaTeXRenderer:
@@ -24,18 +43,34 @@ class LaTeXRenderer:
         self.output_dir = Path(settings.POSTER_OUTPUT_DIR)
         self.output_dir.mkdir(parents=True, exist_ok=True)
 
+    @staticmethod
+    def _safe_path(directory: Path, filename: str, suffix: str) -> Path:
+        """Resolve filename safely inside directory to prevent path traversal."""
+        safe_stem = Path(filename).name
+        if not safe_stem or safe_stem in (".", ".."):
+            raise ValueError("Invalid filename")
+        resolved = (directory / f"{safe_stem}{suffix}").resolve()
+        if not resolved.is_relative_to(directory.resolve()):
+            raise ValueError("Path traversal detected")
+        return resolved
+
     def compile_to_pdf(
         self,
         latex_source: str,
         output_filename: str,
         work_dir: Optional[Path] = None,
     ) -> Optional[Path]:
-        """Compile LaTeX source to PDF."""
+        """Compile LaTeX source to PDF with shell-escape disabled."""
+        if _DANGEROUS_LATEX_RE.search(latex_source or ""):
+            logger.warning("Rejected LaTeX source containing disallowed commands")
+            return None
+
         work_dir = work_dir or self.output_dir
         work_dir.mkdir(parents=True, exist_ok=True)
 
-        tex_path = work_dir / f"{output_filename}.tex"
-        pdf_path = work_dir / f"{output_filename}.pdf"
+        tex_path = self._safe_path(work_dir, output_filename, ".tex")
+        pdf_path = self._safe_path(work_dir, output_filename, ".pdf")
+        safe_env = {**os.environ, "openin_any": "p", "openout_any": "p"}
 
         try:
             # Write LaTeX source
@@ -46,6 +81,7 @@ class LaTeXRenderer:
                 result = subprocess.run(
                     [
                         self.compiler,
+                        "-no-shell-escape",
                         "-interaction=nonstopmode",
                         "-halt-on-error",
                         "-output-directory", str(work_dir),
@@ -54,6 +90,7 @@ class LaTeXRenderer:
                     capture_output=True,
                     text=True,
                     timeout=self.timeout,
+                    env=safe_env,
                 )
 
                 if result.returncode != 0:
@@ -81,11 +118,12 @@ class LaTeXRenderer:
         context: Dict[str, Any],
         output_filename: str,
     ) -> Optional[Path]:
-        """Compile a LaTeX template with context."""
-        from jinja2 import Environment, FileSystemLoader, select_autoescape
+        """Compile a LaTeX template with context using SandboxedEnvironment."""
+        from jinja2 import FileSystemLoader, select_autoescape
+        from jinja2.sandbox import SandboxedEnvironment
 
         template_dir = Path(settings.LATEX_TEMPLATE_DIR)
-        env = Environment(
+        env = SandboxedEnvironment(
             loader=FileSystemLoader(str(template_dir)),
             autoescape=select_autoescape(['tex', 'latex']),
             trim_blocks=True,
@@ -108,7 +146,8 @@ class LaTeXRenderer:
         dpi: int = 300,
     ) -> Optional[Path]:
         """Convert PDF to PNG."""
-        png_path = self.output_dir / f"{output_filename}.png"
+        png_path = self._safe_path(self.output_dir, output_filename, ".png")
+        output_prefix = png_path.with_suffix("")
 
         try:
             # Try pdftoppm (poppler-utils)
@@ -119,7 +158,7 @@ class LaTeXRenderer:
                     "-singlefile",
                     "-r", str(dpi),
                     str(pdf_path),
-                    str(self.output_dir / output_filename),
+                    str(output_prefix),
                 ],
                 capture_output=True,
                 text=True,
@@ -153,6 +192,9 @@ class LaTeXRenderer:
 
     def validate_latex(self, latex_source: str) -> bool:
         """Validate LaTeX syntax by attempting compilation."""
+        if _DANGEROUS_LATEX_RE.search(latex_source or ""):
+            return False
+        safe_env = {**os.environ, "openin_any": "p", "openout_any": "p"}
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp_path = Path(tmpdir)
             tex_path = tmp_path / "validate.tex"
@@ -162,6 +204,7 @@ class LaTeXRenderer:
                 result = subprocess.run(
                     [
                         self.compiler,
+                        "-no-shell-escape",
                         "-interaction=nonstopmode",
                         "-halt-on-error",
                         "-draftmode",  # Faster, no PDF output
@@ -171,28 +214,17 @@ class LaTeXRenderer:
                     capture_output=True,
                     text=True,
                     timeout=30,
+                    env=safe_env,
                 )
                 return result.returncode == 0
             except Exception:
                 return False
 
     def escape_latex(self, text: str) -> str:
-        """Escape special LaTeX characters."""
-        replacements = {
-            "&": r"\&",
-            "%": r"\%",
-            "$": r"\$",
-            "#": r"\#",
-            "_": r"\_",
-            "{": r"\{",
-            "}": r"\}",
-            "~": r"\textasciitilde{}",
-            "^": r"\textasciicircum{}",
-            "\\": r"\textbackslash{}",
-        }
-        for char, replacement in replacements.items():
-            text = text.replace(char, replacement)
-        return text
+        """Escape special LaTeX characters in a single pass."""
+        if not text:
+            return ""
+        return _LATEX_ESCAPE_RE.sub(lambda m: _LATEX_SPECIAL_CHARS[m.group(0)], str(text))
 
     def format_math(self, expression: str, inline: bool = True) -> str:
         """Format mathematical expression for LaTeX."""
@@ -216,7 +248,7 @@ class LaTeXRenderer:
         # Build the LaTeX string without f-string brace issues
         question_header = f"Question {question_number} ({{{marks}}} marks)"
         difficulty_str = f"Difficulty: {difficulty}/10"
-        category_str = f"Category: {category}"
+        category_str = f"Category: {self.escape_latex(category)}"
 
         latex = (
             r"\begin{tcolorbox}[colback=white, colframe=secondary, boxrule=1pt, width=\textwidth]"
@@ -278,7 +310,7 @@ DEFAULT_TEMPLATES = {
     \vspace{1.5cm}
 
     \begin{tcolorbox}[colback=light, colframe=primary, width=0.9\textwidth]
-        {{ campaign.description | safe }}
+        {{ campaign.description }}
     \end{tcolorbox}
 
     \vspace{1cm}
@@ -356,7 +388,7 @@ DEFAULT_TEMPLATES = {
 \end{center}
 
 \begin{tcolorbox}[colback=light, colframe=primary, width=\textwidth]
-    {{ campaign.instructions | safe }}
+    {{ campaign.instructions }}
 \end{tcolorbox}
 
 \vspace{1cm}

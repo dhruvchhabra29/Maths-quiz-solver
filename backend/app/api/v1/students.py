@@ -1,15 +1,27 @@
 """
 ThemeMath Backend - Student API Routes
 """
+import logging
+from datetime import datetime, timezone
 from typing import Optional
-from fastapi import APIRouter, Depends, HTTPException, status, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, status, Query, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from uuid import UUID
 
 from app.core.config import get_settings
 from app.core.database import get_db
-from app.core.security import generate_otp, hash_otp, verify_otp, mask_email
+from app.core.permissions import (
+    STUDENT_SESSION_COOKIE_NAME,
+    get_verified_student_token_payload,
+)
+from app.core.security import (
+    create_student_session_token,
+    generate_otp,
+    hash_otp,
+    verify_otp,
+    mask_email,
+)
 from app.models import (
     Student,
     EmailVerification,
@@ -25,12 +37,34 @@ from app.schemas import (
     OTPVerificationRequest,
     OTPResponse,
     CampaignResponse,
-    QuestionResponse,
+    StudentQuestionResponse,
 )
 from app.services.email_service import send_otp_email
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 settings = get_settings()
+
+
+async def _resolve_campaign_id(db: AsyncSession, campaign_token: Optional[str]) -> Optional[UUID]:
+    """Resolve a QR token string or campaign UUID string to a campaign UUID."""
+    if not campaign_token:
+        return None
+
+    qr_result = await db.execute(select(QRToken).where(QRToken.token == campaign_token))
+    qr_token = qr_result.scalar_one_or_none()
+    if qr_token:
+        return qr_token.campaign_id
+
+    try:
+        campaign_uuid = UUID(campaign_token)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Invalid campaign token")
+
+    campaign_exists = await db.scalar(select(Campaign.id).where(Campaign.id == campaign_uuid))
+    if not campaign_exists:
+        raise HTTPException(status_code=404, detail="Invalid campaign token")
+    return campaign_uuid
 
 
 @router.get("/campaign/{token}", response_model=CampaignResponse, summary="Get campaign by QR token (public)")
@@ -54,7 +88,7 @@ async def get_campaign_by_token(
     if not qr_token.is_active:
         raise HTTPException(status_code=403, detail="Campaign access revoked")
 
-    if qr_token.expires_at and qr_token.expires_at < func.now():
+    if qr_token.expires_at and qr_token.expires_at < datetime.now(timezone.utc):
         raise HTTPException(status_code=403, detail="Campaign expired")
 
     if campaign.status != CampaignStatus.PUBLISHED:
@@ -103,26 +137,36 @@ async def request_otp(
         db.add(student)
         await db.flush()
 
+    campaign_id = await _resolve_campaign_id(db, request.campaign_token)
+
     # Check for existing valid OTP
-    existing_otp = await db.execute(
-        select(EmailVerification).where(
-            EmailVerification.student_id == student.id,
-            EmailVerification.campaign_id == UUID(request.campaign_token) if request.campaign_token else None,
-            EmailVerification.verified_at.is_(None),
-            EmailVerification.expires_at > func.now(),
-        )
+    existing_query = select(EmailVerification).where(
+        EmailVerification.student_id == student.id,
+        EmailVerification.verified_at.is_(None),
+        EmailVerification.expires_at > func.now(),
     )
-    existing = existing_otp.scalar_one_or_none()
+    if campaign_id is not None:
+        existing_query = existing_query.where(EmailVerification.campaign_id == campaign_id)
+    else:
+        existing_query = existing_query.where(EmailVerification.campaign_id.is_(None))
+    existing_query = existing_query.order_by(EmailVerification.created_at.desc())
+
+    existing_otp = await db.execute(existing_query)
+    existing_list = existing_otp.scalars().all()
+    existing = existing_list[0] if existing_list else None
 
     if existing:
         # Check resend cooldown
-        from datetime import datetime, timezone
         cooldown_elapsed = (datetime.now(timezone.utc) - existing.created_at).total_seconds()
         if cooldown_elapsed < settings.OTP_RESEND_COOLDOWN_SECONDS:
             raise HTTPException(
                 status_code=429,
                 detail=f"Please wait {settings.OTP_RESEND_COOLDOWN_SECONDS - int(cooldown_elapsed)} seconds before requesting another OTP",
             )
+        # Invalidate previous unverified OTPs once cooldown passes
+        now = datetime.now(timezone.utc)
+        for old_ver in existing_list:
+            old_ver.expires_at = now
 
     # Generate new OTP
     otp = generate_otp(settings.OTP_LENGTH)
@@ -131,7 +175,7 @@ async def request_otp(
     # Create verification record
     verification = EmailVerification(
         student_id=student.id,
-        campaign_id=UUID(request.campaign_token) if request.campaign_token else None,
+        campaign_id=campaign_id,
         email=email,
         otp_hash=otp_hash,
         max_attempts=settings.OTP_MAX_ATTEMPTS,
@@ -146,8 +190,7 @@ async def request_otp(
     try:
         await send_otp_email(email, otp, settings.OTP_EXPIRY_MINUTES)
     except Exception as e:
-        # Log error but don't expose to user
-        print(f"Failed to send OTP email: {e}")
+        logger.error("Failed to send OTP email to %s: %s", mask_email(email), e)
 
     return OTPResponse(
         success=True,
@@ -160,17 +203,19 @@ async def request_otp(
 @router.post("/verify-otp", response_model=OTPResponse, summary="Verify OTP")
 async def verify_otp_endpoint(
     request: OTPVerificationRequest,
+    response: Response,
     db: AsyncSession = Depends(get_db),
 ):
-    """Verify OTP and mark email as verified."""
+    """Verify OTP, mark email as verified, and issue a signed student session token."""
     email = request.email.lower().strip()
+    campaign_id = await _resolve_campaign_id(db, request.campaign_token)
 
     # Find student
     student_result = await db.execute(select(Student).where(Student.email == email))
     student = student_result.scalar_one_or_none()
 
     if not student:
-        raise HTTPException(status_code=404, detail="Email not found")
+        raise HTTPException(status_code=400, detail="Invalid email or OTP.")
 
     # Find verification record
     query = select(EmailVerification).where(
@@ -179,8 +224,8 @@ async def verify_otp_endpoint(
         EmailVerification.expires_at > func.now(),
     )
 
-    if request.campaign_token:
-        query = query.where(EmailVerification.campaign_id == UUID(request.campaign_token))
+    if campaign_id is not None:
+        query = query.where(EmailVerification.campaign_id == campaign_id)
 
     query = query.order_by(EmailVerification.created_at.desc())
     result = await db.execute(query)
@@ -211,21 +256,36 @@ async def verify_otp_endpoint(
         student.display_name = email.split("@")[0][:20]
     await db.commit()
 
+    student_token = create_student_session_token(
+        student_id=str(student.id),
+        email=student.email,
+        campaign_id=str(verification.campaign_id) if verification.campaign_id else None,
+    )
+    response.set_cookie(
+        key=STUDENT_SESSION_COOKIE_NAME,
+        value=student_token,
+        httponly=settings.SESSION_COOKIE_HTTPONLY,
+        secure=settings.SESSION_COOKIE_SECURE,
+        samesite=settings.SESSION_COOKIE_SAMESITE,
+        max_age=4 * 3600,
+    )
+
     return OTPResponse(
         success=True,
         message="Email verified successfully",
         verification_id=verification.id,
+        student_token=student_token,
     )
 
 
-@router.get("/campaign/{token}/questions", response_model=list[QuestionResponse], summary="Get campaign questions (requires verified email)")
+@router.get("/campaign/{token}/questions", response_model=list[StudentQuestionResponse], summary="Get campaign questions (requires verified student session)")
 async def get_campaign_questions(
     token: str,
-    email: str = Query(...),
+    student_payload: dict = Depends(get_verified_student_token_payload),
     db: AsyncSession = Depends(get_db),
 ):
-    """Get campaign questions after email verification."""
-    email = email.lower().strip()
+    """Get campaign questions after OTP verification without exposing answers."""
+    email = str(student_payload["email"]).lower().strip()
 
     # Validate QR token
     qr_result = await db.execute(
@@ -242,6 +302,13 @@ async def get_campaign_questions(
 
     if not qr_token.is_active or campaign.status != CampaignStatus.PUBLISHED:
         raise HTTPException(status_code=403, detail="Campaign not accessible")
+
+    if qr_token.expires_at and qr_token.expires_at < datetime.now(timezone.utc):
+        raise HTTPException(status_code=403, detail="Campaign expired")
+
+    token_campaign_id = student_payload.get("campaign_id")
+    if token_campaign_id and str(campaign.id) != str(token_campaign_id):
+        raise HTTPException(status_code=403, detail="Session not valid for this campaign")
 
     # Verify student is verified for this campaign
     student_result = await db.execute(select(Student).where(Student.email == email))
@@ -261,7 +328,7 @@ async def get_campaign_questions(
     if not verify_result.scalar_one_or_none():
         raise HTTPException(status_code=403, detail="Email not verified for this campaign")
 
-    # Get approved questions
+    # Get approved questions (answers/solutions omitted via StudentQuestionResponse)
     questions_result = await db.execute(
         select(Question)
         .where(Question.campaign_id == campaign.id, Question.status == QuestionStatus.APPROVED)
@@ -269,4 +336,4 @@ async def get_campaign_questions(
     )
     questions = questions_result.scalars().all()
 
-    return [QuestionResponse.model_validate(q) for q in questions]
+    return [StudentQuestionResponse.model_validate(q) for q in questions]

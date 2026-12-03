@@ -1,19 +1,25 @@
 """
 ThemeMath Backend - Permissions & Role-Based Access Control
 """
+from datetime import datetime
 from enum import Enum
 from typing import Set, List, Optional
 from dataclasses import dataclass, field
 from functools import wraps
+from uuid import UUID
 
-from fastapi import HTTPException, status, Depends
+from fastapi import HTTPException, status, Depends, Request
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import verify_token
 from app.core.config import get_settings
+from app.core.database import get_db
 
 
 settings = get_settings()
+bearer_scheme = HTTPBearer(auto_error=False)
 
 
 class Role(str, Enum):
@@ -197,6 +203,10 @@ class CurrentUser:
     full_name: str
     role: Role
     is_active: bool = True
+    is_verified: bool = False
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
+    last_login_at: Optional[datetime] = None
     permissions: Set[Permission] = field(default_factory=set)
 
     def __post_init__(self):
@@ -250,20 +260,106 @@ def require_role(*roles: Role):
     return role_checker
 
 
-# Placeholder for actual user retrieval from token
-async def get_current_user(token: str) -> CurrentUser:
-    """Get current user from JWT token. To be implemented with actual DB lookup."""
-    payload = verify_token(token)
-    if not payload:
+async def get_current_user(
+    request: Request,
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
+    db: AsyncSession = Depends(get_db),
+) -> CurrentUser:
+    """Authenticate current user from Bearer header or HttpOnly session cookie."""
+    from app.models import User
+
+    token: Optional[str] = None
+    if credentials and credentials.scheme.lower() == "bearer":
+        token = credentials.credentials
+    if not token:
+        token = request.cookies.get(settings.SESSION_COOKIE_NAME)
+
+    if not token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    payload = verify_token(token, token_type="access")
+    if not payload or not payload.get("sub"):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired token",
+            headers={"WWW-Authenticate": "Bearer"},
         )
-    # TODO: Fetch user from database using payload["sub"]
-    # For now, return a mock user for development
+
+    try:
+        user_id = UUID(str(payload["sub"]))
+    except (ValueError, TypeError):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid token subject",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    result = await db.execute(select(User).where(User.id == user_id))
+    user = result.scalar_one_or_none()
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="User not found",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Account is deactivated",
+        )
+
+    try:
+        role = Role(user.role.value)
+    except ValueError:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Invalid user role",
+        )
+
     return CurrentUser(
-        id=payload.get("sub", "unknown"),
-        email=payload.get("email", "unknown@example.com"),
-        full_name=payload.get("name", "Unknown User"),
-        role=Role(payload.get("role", "student")),
+        id=str(user.id),
+        email=user.email,
+        full_name=user.full_name,
+        role=role,
+        is_active=user.is_active,
+        is_verified=user.is_verified,
+        created_at=user.created_at,
+        updated_at=user.updated_at,
+        last_login_at=user.last_login_at,
     )
+
+
+STUDENT_SESSION_COOKIE_NAME = "thememath_student_session"
+
+
+async def get_verified_student_token_payload(
+    request: Request,
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
+) -> dict:
+    """Extract and verify a student session JWT from header or cookie."""
+    token: Optional[str] = None
+    if credentials and credentials.scheme.lower() == "bearer":
+        token = credentials.credentials
+    if not token:
+        token = request.headers.get("X-Student-Token")
+    if not token:
+        token = request.cookies.get(STUDENT_SESSION_COOKIE_NAME)
+
+    if not token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Student verification session required. Please verify OTP first.",
+        )
+
+    payload = verify_token(token, token_type="student_session")
+    if not payload or not payload.get("sub") or not payload.get("email"):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired student verification session",
+        )
+    return payload

@@ -1,12 +1,14 @@
 """
 ThemeMath Backend - QR Codes API Routes
 """
+from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from uuid import UUID
 
 from app.core.config import get_settings
+from app.services.qr_generator import QRCodeGenerator
 from app.core.database import get_db
 from app.core.permissions import CurrentUser, Permission, get_current_user, require_permission
 from app.core.security import generate_qr_token
@@ -185,7 +187,30 @@ async def export_qr_code(
     if not qr_token:
         raise HTTPException(status_code=404, detail="QR token not found")
 
-    raise HTTPException(status_code=501, detail="Not implemented - see services/qr_generator.py")
+    generator = QRCodeGenerator()
+    qr_data = generator.generate_campaign_qr(qr_token.token, str(campaign.id))
+
+    if export_request.format == "png":
+        generator.save_qr_png(
+            qr_data["qr_url"], qr_data["png_filename"],
+            size=export_request.size, border=export_request.border,
+            error_correction=export_request.error_correction,
+        )
+    else:
+        generator.save_qr_svg(
+            qr_data["qr_url"], qr_data["svg_filename"],
+            size=export_request.size, border=export_request.border,
+            error_correction=export_request.error_correction,
+        )
+
+    return {
+        "campaign_id": str(campaign.id),
+        "token": qr_token.token,
+        "qr_url": qr_data["qr_url"],
+        "png_path": qr_data["png_path"],
+        "svg_path": qr_data["svg_path"],
+        "format": export_request.format,
+    }
 
 
 @router.get("/validate/{token}", summary="Validate QR token (public endpoint)")
@@ -209,7 +234,7 @@ async def validate_qr_token(
     if not qr_token.is_active:
         raise HTTPException(status_code=403, detail="Campaign access revoked")
 
-    if qr_token.expires_at and qr_token.expires_at < func.now():
+    if qr_token.expires_at and qr_token.expires_at < datetime.now(timezone.utc):
         raise HTTPException(status_code=403, detail="Campaign expired")
 
     if campaign.status != CampaignStatus.PUBLISHED:

@@ -1,8 +1,11 @@
 """
 ThemeMath Backend - Main FastAPI Application
 """
+from collections import defaultdict, deque
 import logging
+import time
 from contextlib import asynccontextmanager
+from threading import Lock
 from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -59,9 +62,56 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins_list,
     allow_credentials=settings.CORS_ALLOW_CREDENTIALS,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-CSRF-Token", "X-Student-Token"],
 )
+
+
+# In-memory sliding-window rate limiter state
+_rate_limit_lock = Lock()
+_rate_limit_buckets: dict[tuple[str, str], deque[float]] = defaultdict(deque)
+_STRICT_AUTH_PATHS = (
+    f"{settings.API_V1_PREFIX}/auth/login",
+    f"{settings.API_V1_PREFIX}/auth/refresh",
+    f"{settings.API_V1_PREFIX}/student/request-otp",
+    f"{settings.API_V1_PREFIX}/student/verify-otp",
+)
+
+
+@app.middleware("http")
+async def security_and_rate_limit_middleware(request: Request, call_next):
+    """Apply sliding-window rate limiting and standard security response headers."""
+    if settings.RATE_LIMIT_ENABLED and request.method != "OPTIONS":
+        client_ip = request.client.host if request.client else "unknown"
+        path = request.url.path
+        is_strict = path in _STRICT_AUTH_PATHS
+        bucket_key = (client_ip, path if is_strict else "global")
+        limit = min(10, settings.RATE_LIMIT_REQUESTS) if is_strict else settings.RATE_LIMIT_REQUESTS
+        window = settings.RATE_LIMIT_WINDOW_SECONDS
+        now = time.monotonic()
+
+        with _rate_limit_lock:
+            bucket = _rate_limit_buckets[bucket_key]
+            cutoff = now - window
+            while bucket and bucket[0] <= cutoff:
+                bucket.popleft()
+            if len(bucket) >= limit:
+                return JSONResponse(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    content={"detail": "Rate limit exceeded. Please try again later.", "error_code": "RATE_LIMIT_EXCEEDED"},
+                )
+            bucket.append(now)
+
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    if request.url.path.startswith((f"{settings.API_V1_PREFIX}/auth", f"{settings.API_V1_PREFIX}/student")):
+        response.headers.setdefault("Cache-Control", "no-store")
+    if not settings.DEBUG:
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    return response
 
 
 # Exception handlers

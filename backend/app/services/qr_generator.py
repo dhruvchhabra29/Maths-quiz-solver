@@ -57,6 +57,16 @@ class QRCodeGenerator:
 
         return img
 
+    def _safe_output_path(self, filename: str) -> Path:
+        """Resolve filename safely within output_dir to prevent path traversal."""
+        safe_name = Path(filename).name
+        if not safe_name or safe_name in (".", ".."):
+            raise ValueError("Invalid filename")
+        resolved = (self.output_dir / safe_name).resolve()
+        if not resolved.is_relative_to(self.output_dir.resolve()):
+            raise ValueError("Path traversal detected")
+        return resolved
+
     def save_qr_png(
         self,
         data: str,
@@ -66,8 +76,10 @@ class QRCodeGenerator:
         error_correction: str = "M",
     ) -> Path:
         """Save QR code as PNG."""
+        size = max(64, min(int(size), 2000))
+        border = max(0, min(int(border), 20))
         img = self.generate_qr_code(data, size, border, error_correction)
-        filepath = self.output_dir / filename
+        filepath = self._safe_output_path(filename)
         img.save(filepath, "PNG")
         return filepath
 
@@ -82,6 +94,7 @@ class QRCodeGenerator:
         """Save QR code as SVG."""
         import qrcode.image.svg
 
+        border = max(0, min(int(border), 20))
         qr = qrcode.QRCode(
             version=None,
             error_correction=self.error_correction_map.get(error_correction, ERROR_CORRECT_M),
@@ -94,7 +107,7 @@ class QRCodeGenerator:
         qr.make(fit=True)
 
         img = qr.make_image(fill_color="black", back_color="white")
-        filepath = self.output_dir / filename
+        filepath = self._safe_output_path(filename)
         img.save(filepath)
         return filepath
 
