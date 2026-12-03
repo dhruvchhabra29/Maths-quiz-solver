@@ -236,6 +236,336 @@ npm test
 npm run test:e2e
 ```
 
+## Development Workflow
+
+### Branching Strategy
+
+We follow a **simplified GitFlow** model optimized for continuous delivery:
+
+```
+main ──────────────────────────────────────────► (production releases, tagged)
+  │
+  ├── develop ─────────────────────────────────► (staging deployment, integration)
+  │     │
+  │     ├── feature/campaign-wizard ──────────► (feature branches from develop)
+  │     ├── feature/ai-validation ────────────►
+  │     ├── bugfix/otp-expiry ────────────────► (bugfix branches from develop)
+  │     └── docs/api-update ──────────────────► (docs branches from develop)
+  │
+  └── hotfix/security-patch ─────────────────► (hotfixes from main, merged to both)
+```
+
+#### Branch Naming Conventions
+
+| Type | Prefix | Example |
+|------|--------|---------|
+| Feature | `feature/` | `feature/question-regeneration` |
+| Bugfix | `bugfix/` | `bugfix/qr-token-validation` |
+| Hotfix | `hotfix/` | `hotfix/sql-injection` |
+| Documentation | `docs/` | `docs/deployment-guide` |
+| Refactor | `refactor/` | `refactor/auth-service` |
+| Chore | `chore/` | `chore/update-dependencies` |
+
+### Commit Message Convention
+
+We use **Conventional Commits** for automated changelog generation:
+
+```
+<type>(<scope>): <subject>
+
+<body>
+
+<footer>
+```
+
+**Types:** `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `chore`, `build`, `ci`
+
+**Examples:**
+```bash
+feat(campaigns): add duplicate campaign functionality
+fix(auth): resolve JWT refresh token expiration bug
+docs(deployment): update SSL certificate instructions
+test(math-validator): add fraction comparison edge cases
+ci(github-actions): add dependabot configuration
+```
+
+### Pull Request Process
+
+1. **Create PR** from feature branch → `develop`
+2. **Fill PR template** with:
+   - Description of changes
+   - Related issue number
+   - Testing performed
+   - Screenshots (for UI changes)
+3. **Automated checks must pass**:
+   - Backend tests + coverage ≥ 80%
+   - Frontend tests + lint + type-check
+   - E2E tests (on staging)
+   - Security scan (Trivy + TruffleHog)
+4. **Code review** by at least 1 maintainer
+5. **Squash and merge** to `develop`
+6. **Delete feature branch** after merge
+
+### Local Development Workflow
+
+```bash
+# 1. Start fresh from develop
+git checkout develop && git pull origin develop
+
+# 2. Create feature branch
+git checkout -b feature/your-feature-name
+
+# 3. Make changes with tests
+# ... write code ...
+# ... write tests ...
+
+# 4. Run local checks before committing
+cd backend && source venv/bin/activate && ruff check . && mypy app/ && pytest
+cd ../frontend && npm run lint && npm run type-check && npm test
+
+# 5. Commit with conventional message
+git add -A
+git commit -m "feat(campaigns): add campaign duplication with questions"
+
+# 6. Push and create PR
+git push origin feature/your-feature-name
+# Open PR on GitHub targeting develop branch
+```
+
+## CI/CD Pipeline
+
+### GitHub Actions Workflow (`.github/workflows/ci.yml`)
+
+The pipeline runs on every push to `main` and `develop`, and on all PRs:
+
+```
+┌─────────────────┐
+│   Push / PR     │
+└────────┬────────┘
+         │
+         ▼
+┌─────────────────┐     ┌─────────────────┐     ┌─────────────────┐
+│ Backend Tests   │     │ Backend Lint    │     │ Security Scan   │
+│ (pytest + cov)  │     │ (ruff + mypy)   │     │ (Trivy +        │
+└────────┬────────┘     └────────┬────────┘     │  TruffleHog)    │
+         │                       │              └────────┬────────┘
+         │                       │                       │
+         ▼                       ▼                       ▼
+┌─────────────────┐     ┌─────────────────┐
+│ Frontend Tests  │     │ Frontend Build  │
+│ (jest + cov)    │     │ (next build)    │
+└────────┬────────┘     └────────┬────────┘
+         │                       │
+         └───────────┬───────────┘
+                     │
+                     ▼
+          ┌─────────────────┐
+          │   E2E Tests     │
+          │  (Playwright)   │
+          └────────┬────────┘
+                   │
+        ┌──────────┴──────────┐
+        ▼                     ▼
+   ┌─────────┐           ┌─────────┐
+   │ Staging │           │  Prod   │
+   │ Deploy  │           │ Deploy  │
+   │(develop)│           │ (tags)  │
+   └─────────┘           └─────────┘
+```
+
+### Pipeline Stages
+
+| Stage | Trigger | Duration | Artifacts |
+|-------|---------|----------|-----------|
+| **Backend Test** | Push/PR | ~3 min | Coverage report |
+| **Backend Lint** | Push/PR | ~1 min | — |
+| **Security Scan** | Push/PR | ~2 min | SARIF report |
+| **Frontend Test** | Push/PR | ~2 min | Coverage report |
+| **Frontend Build** | After test pass | ~3 min | `.next/` build |
+| **E2E Tests** | After build | ~5 min | Playwright report |
+| **Staging Deploy** | `develop` branch | ~2 min | — |
+| **Production Deploy** | Version tags (`v*`) | ~2 min | GitHub Release |
+
+### Required Status Checks
+
+All PRs must pass these checks before merge:
+- ✅ `backend-test` — Unit/integration tests + coverage
+- ✅ `backend-lint` — Ruff + MyPy
+- ✅ `frontend-test` — Jest + ESLint + TypeScript
+- ✅ `frontend-build` — Next.js production build
+- ✅ `e2e-tests` — Playwright E2E (on staging)
+- ✅ `security-scan` — No critical vulnerabilities
+
+## Deployment Workflow
+
+### Environments
+
+| Environment | Branch | URL | Purpose |
+|-------------|--------|-----|---------|
+| **Development** | Local | `localhost:3000` | Developer machines |
+| **Staging** | `develop` | `staging.university.edu.in` | Integration testing, QA |
+| **Production** | `main` (tagged) | `thememath.university.edu.in` | Live university use |
+
+### Staging Deployment (Automatic)
+
+```mermaid
+graph LR
+    A[Push to develop] --> B[CI Pipeline]
+    B --> C{All Checks Pass?}
+    C -->|Yes| D[Deploy to Staging]
+    C -->|No| E[Notify Developers]
+    D --> F[Health Check]
+    F --> G[Smoke Tests]
+    G --> H[Ready for QA]
+```
+
+**Trigger:** Push to `develop` branch
+**Process:** 
+1. CI pipeline completes successfully
+2. SSH to staging server
+3. `git pull origin develop`
+3. Run `./deployment/update.sh`
+4. Health check `/health` endpoint
+5. Notify team via Discord/Slack
+
+### Production Deployment (Manual + Tagged)
+
+```mermaid
+graph LR
+    A[Create Release Tag] --> B[CI Pipeline]
+    B --> C{All Checks + E2E Pass?}
+    C -->|Yes| D[Deploy to Production]
+    C -->|No| E[Block Deployment]
+    D --> F[Health Check]
+    F --> G[Create GitHub Release]
+    G --> H[Notify Stakeholders]
+```
+
+**Trigger:** Push version tag (e.g., `v2.1.0`)
+**Prerequisites:**
+- All CI checks passing
+- E2E tests passing on staging
+- CHANGELOG.md updated
+- Database migrations reviewed
+
+**Process:**
+1. `git tag -a v2.1.0 -m "Release v2.1.0"`
+2. `git push origin v2.1.0`
+3. GitHub Actions runs full pipeline + E2E
+4. On success: deploys to production server
+5. Creates GitHub Release with auto-generated notes
+6. Health check + smoke tests
+7. Team notification
+
+### Rollback Procedure
+
+```bash
+# 1. Tag the rollback version
+git tag -a v2.0.1-rollback -m "Rollback to v2.0.1"
+git push origin v2.0.1-rollback
+
+# 2. Or manually on server
+ssh thememath@prod-server
+cd /opt/thememath
+git fetch --tags
+git checkout v2.0.1
+./deployment/update.sh
+
+# 3. Verify health
+./deployment/healthcheck.sh
+```
+
+## Release Workflow
+
+### Versioning
+
+We follow **Semantic Versioning** (MAJOR.MINOR.PATCH):
+
+| Version | When | Example |
+|---------|------|---------|
+| **MAJOR** | Breaking API changes, major DB schema changes | `2.0.0` → `3.0.0` |
+| **MINOR** | New features, backward-compatible | `2.0.0` → `2.1.0` |
+| **PATCH** | Bug fixes, security patches | `2.1.0` → `2.1.1` |
+
+### Release Checklist
+
+- [ ] All CI checks passing on `main`
+- [ ] E2E tests passing on staging
+- [ ] Database migrations tested and documented
+- [ ] CHANGELOG.md updated with:
+  - Added features
+  - Fixed bugs
+  - Breaking changes
+  - Security fixes
+- [ ] Version bumped in:
+  - `package.json` (root)
+  - `backend/app/core/config.py` (APP_VERSION)
+  - `frontend/package.json`
+- [ ] Release tag created: `git tag -a vX.Y.Z -m "Release vX.Y.Z"`
+- [ ] GitHub Release published with assets
+- [ ] Stakeholders notified
+- [ ] Post-deployment monitoring for 24h
+
+## Dependency Management
+
+### Automated Updates (Dependabot)
+
+Configured in `.github/dependabot.yml`:
+- **Weekly** (Mondays 09:00 UTC)
+- **Ecosystems:** pip (backend), npm (frontend), github-actions, docker
+- **PRs auto-assigned** to maintainers
+- **Labels** for easy filtering
+
+### Manual Dependency Review
+
+```bash
+# Backend
+cd backend
+source venv/bin/activate
+pip list --outdated
+pip-audit  # Security vulnerabilities
+
+# Frontend
+cd frontend
+npm outdated
+npm audit
+```
+
+### Security Policy
+
+- **Critical/High** CVEs: Patch within 48 hours
+- **Medium** CVEs: Patch within 1 week
+- **Low** CVEs: Patch in next scheduled release
+- All security patches released as PATCH versions
+
+## Issue & Project Management
+
+### GitHub Projects Board
+
+We use a Kanban board with columns:
+```
+Backlog → Ready → In Progress → In Review → Done
+```
+
+### Labels
+
+| Category | Labels |
+|----------|--------|
+| **Type** | `bug`, `feature`, `enhancement`, `docs`, `refactor`, `test` |
+| **Priority** | `critical`, `high`, `medium`, `low` |
+| **Area** | `backend`, `frontend`, `ai`, `database`, `deployment`, `security` |
+| **Status** | `needs-triage`, `blocked`, `ready-for-review`, `approved` |
+| **Size** | `xs`, `s`, `m`, `l`, `xl` |
+
+### Issue Templates
+
+Located in `.github/ISSUE_TEMPLATE/`:
+- `bug_report.yml` — Structured bug reporting
+- `feature_request.yml` — Feature proposals with acceptance criteria
+- `security_vulnerability.yml` — Private security reporting
+
+---
+
 ## Contributing
 
 1. Fork the repository
