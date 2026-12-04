@@ -301,6 +301,11 @@ async def get_my_submissions(
                 evaluation_details=ans.evaluation_details,
             ))
 
+        # Students must not receive evaluator internals, which include the
+        # correct answer used for comparison.
+        for ans_response in answers:
+            ans_response.evaluation_details = None
+
         submissions.append(SubmissionResponse(
             id=submission.id,
             campaign_id=submission.campaign_id,

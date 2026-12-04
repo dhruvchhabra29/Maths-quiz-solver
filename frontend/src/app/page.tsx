@@ -52,10 +52,10 @@ export default function HomePage() {
         <section className="mb-16">
           <h2 className="text-3xl font-bold text-center text-gray-900 mb-12">How It Works</h2>
           <div className="grid md:grid-cols-4 gap-8">
-            <StepCard number="1" title="Create Campaign" description="Choose theme, categories, difficulty, and number of questions" />
-            <StepCard number="2" title="Generate Questions" description="AI creates themed, mathematically validated questions" />
-            <StepCard number="3" title="Design Posters" description="Generate beautiful PDF/PNG posters with QR codes" />
-            <StepCard number="4" title="Collect Submissions" description="Students scan QR, verify email, and submit answers" />
+            <StepCard number={1} title="Create Campaign" description="Choose theme, categories, difficulty, and number of questions" />
+            <StepCard number={2} title="Generate Questions" description="AI creates themed, mathematically validated questions" />
+            <StepCard number={3} title="Design Posters" description="Generate beautiful PDF/PNG posters with QR codes" />
+            <StepCard number={4} title="Collect Submissions" description="Students scan QR, verify email, and submit answers" />
           </div>
         </section>
 

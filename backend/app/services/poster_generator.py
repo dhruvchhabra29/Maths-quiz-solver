@@ -21,7 +21,8 @@ settings = get_settings()
 
 _HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 _DANGEROUS_LATEX_RE = re.compile(
-    r"\\(?:write18|immediate|openin|openout|newwrite|newread|input|include|catcode|read|closein|closeout)\b",
+    r"\\(?:write18|write|immediate|openin|openout|newwrite|newread|input|include|catcode|read|closein|closeout"
+    r"|special|pdfobj|pdfannot|pdfcatalog|pdfstartlink|pdfendlink|pdfdest|directlua|luaexec|shellesc)\b",
     re.IGNORECASE,
 )
 _LATEX_SPECIAL_CHARS = {
@@ -37,6 +38,20 @@ _LATEX_SPECIAL_CHARS = {
     "^": r"\textasciicircum{}",
 }
 _LATEX_ESCAPE_RE = re.compile("|".join(re.escape(k) for k in _LATEX_SPECIAL_CHARS))
+_SECRET_ENV_MARKERS = (
+    "SECRET", "PASSWORD", "TOKEN", "API_KEY", "PRIVATE_KEY", "DATABASE_URL", "SMTP",
+)
+
+
+def _safe_subprocess_env() -> dict:
+    """Environment for LaTeX subprocesses with application secrets removed."""
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if not any(marker in key.upper() for marker in _SECRET_ENV_MARKERS)
+    }
+    env.update({"openin_any": "p", "openout_any": "p"})
+    return env
 
 
 class PosterGenerator:
@@ -221,7 +236,19 @@ class PosterGenerator:
     def _compile_latex_to_pdf(self, latex_path: Path) -> Optional[Path]:
         """Compile LaTeX to PDF using pdflatex with shell-escape disabled."""
         pdf_path = latex_path.with_suffix(".pdf")
-        safe_env = {**os.environ, "openin_any": "p", "openout_any": "p"}
+        safe_env = _safe_subprocess_env()
+
+        # Defense in depth: re-validate the fully rendered source (custom
+        # templates are already checked, but this also covers any future
+        # context value that bypasses escaping).
+        try:
+            rendered_source = latex_path.read_text(encoding="utf-8")
+        except OSError as e:
+            logger.error(f"Unable to read LaTeX source: {e}")
+            return None
+        if _DANGEROUS_LATEX_RE.search(rendered_source):
+            logger.error("Rejected LaTeX source containing disallowed commands")
+            return None
 
         try:
             # Run pdflatex twice for proper references

@@ -4,7 +4,7 @@ ThemeMath Backend - Posters API Routes
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func
+from sqlalchemy import select, func, or_
 from uuid import UUID
 
 from app.core.database import get_db
@@ -25,6 +25,22 @@ from app.schemas import (
 router = APIRouter()
 
 
+async def _require_template_access(
+    db: AsyncSession, template_id: Optional[UUID], current_user: CurrentUser
+) -> None:
+    """Ensure a poster only references a system template or the caller's own."""
+    if template_id is None:
+        return
+    result = await db.execute(select(PosterTemplate).where(PosterTemplate.id == template_id))
+    template = result.scalar_one_or_none()
+    if not template:
+        raise HTTPException(status_code=404, detail="Template not found")
+    if template.is_system:
+        return
+    if current_user.role.value != "super_admin" and template.created_by != UUID(current_user.id):
+        raise HTTPException(status_code=403, detail="Not authorized to use this template")
+
+
 @router.post("", response_model=PosterResponse, status_code=status.HTTP_201_CREATED, summary="Create poster")
 async def create_poster(
     poster_data: PosterCreate,
@@ -41,6 +57,8 @@ async def create_poster(
 
     if current_user.role.value != "super_admin" and campaign.creator_id != UUID(current_user.id):
         raise HTTPException(status_code=403, detail="Not authorized")
+
+    await _require_template_access(db, poster_data.template_id, current_user)
 
     poster = Poster(
         **poster_data.model_dump(),
@@ -109,6 +127,16 @@ async def list_poster_templates(
 ):
     """List poster templates."""
     query = select(PosterTemplate)
+
+    # System templates are shared; custom templates are private to their owner
+    # (matches the ownership check in GET /templates/{template_id}).
+    if current_user.role.value != "super_admin":
+        query = query.where(
+            or_(
+                PosterTemplate.is_system == True,
+                PosterTemplate.created_by == UUID(current_user.id),
+            )
+        )
 
     if mode:
         query = query.where(PosterTemplate.mode == mode)
@@ -240,6 +268,8 @@ async def update_poster(
         raise HTTPException(status_code=403, detail="Not authorized")
 
     update_data = poster_data.model_dump(exclude_unset=True)
+    if "template_id" in update_data:
+        await _require_template_access(db, update_data["template_id"], current_user)
     for field, value in update_data.items():
         setattr(poster, field, value)
 
@@ -271,6 +301,8 @@ async def export_poster(
 
     if current_user.role.value != "super_admin" and campaign.creator_id != UUID(current_user.id):
         raise HTTPException(status_code=403, detail="Not authorized")
+
+    await _require_template_access(db, poster.template_id, current_user)
 
     questions_result = await db.execute(
         select(Question).where(Question.campaign_id == poster.campaign_id).order_by(Question.question_number)

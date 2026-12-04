@@ -4,6 +4,7 @@ Validates AI-generated questions using deterministic mathematics.
 """
 import re
 import logging
+import math
 from typing import Any, Dict, List, Optional, Union
 from dataclasses import dataclass
 from fractions import Fraction
@@ -16,6 +17,44 @@ from sympy.parsing.sympy_parser import parse_expr, standard_transformations, imp
 from app.schemas import ValidationResult, AnswerType, QuestionData, QuestionType
 
 logger = logging.getLogger(__name__)
+
+# Only a small set of mathematical functions is needed for competition
+# answers. Everything else (factorial, integrate, limit, ...) is rejected to
+# avoid algorithmic-complexity denial of service through sympy evaluation.
+_ALLOWED_MATH_FUNCTIONS = frozenset(
+    fn
+    for fn in (
+        getattr(sp, name, None)
+        for name in (
+            "sin", "cos", "tan", "cot", "sec", "csc",
+            "asin", "acos", "atan", "acot",
+            "sinh", "cosh", "tanh",
+            "exp", "log", "Abs", "sign", "floor", "ceiling", "Min", "Max",
+        )
+    )
+    if fn is not None
+)
+
+# Expensive/algebraic sympy functions are rejected before parsing so they can
+# never be evaluated, even if a future sympy version changes laziness.
+_DISALLOWED_FUNCTION_RE = re.compile(
+    r"\b(?:factorial|gamma|zeta|integrate|diff|summation|product|limit|solve|"
+    r"series|binomial|det|inv|Matrix|Integral|Sum|Product|Limit)\s*\(",
+    re.IGNORECASE,
+)
+
+
+def _coerce_answer_type(value: Any) -> "AnswerType":
+    """Normalize schema/model enum values to the schema ``AnswerType``.
+
+    SQLAlchemy's model enum and the Pydantic schema enum are distinct classes
+    with the same string values; comparing them directly or feeding the model
+    member to ``AnswerType(...)`` is not reliable across Python versions.
+    """
+    if isinstance(value, AnswerType):
+        return value
+    raw = getattr(value, "value", value)
+    return AnswerType(raw)
 
 
 @dataclass
@@ -33,6 +72,9 @@ class MathValidator:
     def __init__(self):
         self.transformations = standard_transformations + (implicit_multiplication_application,)
         self._max_expr_length = 500
+        self._max_exponent = 10_000
+        self._max_result_digits = 10_000
+        self._max_integer_digits = 10_000
         self._disallowed_expr_pattern = re.compile(
             r"(__|import|eval|exec|compile|open|getattr|setattr|delattr|globals|locals|lambda|breakpoint|\.[a-zA-Z_])",
             re.IGNORECASE,
@@ -45,12 +87,70 @@ class MathValidator:
             raise ValueError("Expression is empty or exceeds maximum length")
         if self._disallowed_expr_pattern.search(expr_str):
             raise ValueError("Expression contains disallowed tokens")
-        # Guard against exponentiation / factorial DoS (e.g. 9**9**9**9)
-        if expr_str.count("**") > 2 or expr_str.count("^") > 2:
-            raise ValueError("Expression exponent nesting exceeds safe limit")
-        if re.search(r"(\*\*|\^)\s*\d{3,}", expr_str):
+        if _DISALLOWED_FUNCTION_RE.search(expr_str):
+            raise ValueError("Expression contains a disallowed function")
+        # Reject obviously huge exponent literals before sympy sees them.
+        if re.search(r"(\*\*|\^)\s*\d{5,}", expr_str):
             raise ValueError("Exponent too large")
-        return parse_expr(expr_str, transformations=self.transformations)
+        # Reject chained exponentiation (e.g. 9**9**9) before parsing; the AST
+        # checks below are a second line of defence.
+        if re.search(r"(\*\*|\^)\s*[\(\w.]*[\)\s]*(\*\*|\^)", expr_str):
+            raise ValueError("Nested exponentiation is not allowed")
+        # evaluate=False keeps sympy from eagerly computing giant powers while
+        # we inspect the expression tree below.
+        expr = parse_expr(
+            expr_str,
+            transformations=self.transformations,
+            evaluate=False,
+        )
+        self._assert_safe_expression(expr)
+        return expr
+
+    def _assert_safe_expression(self, expr) -> None:
+        """Reject expressions that could consume excessive CPU/memory."""
+        for func in expr.atoms(sp.Function):
+            if func.func not in _ALLOWED_MATH_FUNCTIONS:
+                raise ValueError("Expression contains a disallowed function")
+
+        powers = list(expr.atoms(sp.Pow))
+        # First pass: every exponent must be a small, literal number. This
+        # rejects nested powers such as 9**9**9 before any evaluation occurs.
+        for power in powers:
+            exponent = power.exp
+            if isinstance(exponent, sp.Integer):
+                exp_value = abs(int(exponent))
+            elif isinstance(exponent, sp.Rational):
+                exp_value = abs(float(exponent))
+            elif isinstance(exponent, sp.Float):
+                exp_value = abs(float(exponent))
+            else:
+                raise ValueError("Expression contains a complex exponent")
+            if not math.isfinite(exp_value) or exp_value > self._max_exponent:
+                raise ValueError("Exponent too large")
+
+        # Second pass: estimate the size of each power to bound memory use.
+        for power in powers:
+            exponent = power.exp
+            try:
+                exp_value = float(exponent)
+            except (TypeError, ValueError):
+                continue
+            if exp_value <= 0 or not power.base.is_number:
+                continue
+            try:
+                base_value = abs(complex(power.base.evalf()))
+            except (TypeError, ValueError, OverflowError):
+                raise ValueError("Expression is too large")
+            if not math.isfinite(base_value):
+                raise ValueError("Expression is too large")
+            if base_value <= 1:
+                continue
+            if math.log10(base_value) * exp_value > self._max_result_digits:
+                raise ValueError("Expression result is too large")
+
+        for number in expr.atoms(sp.Integer):
+            if len(str(abs(int(number)))) > self._max_integer_digits:
+                raise ValueError("Numeric literal too large")
 
     def validate_question(self, question: Dict[str, Any]) -> ValidationResult:
         """Validate a complete question."""
@@ -125,7 +225,7 @@ class MathValidator:
         question_text: str,
     ) -> ParsedAnswer:
         """Validate and parse an answer based on its type."""
-        answer_type = AnswerType(answer_type) if isinstance(answer_type, str) else answer_type
+        answer_type = _coerce_answer_type(answer_type)
         answer = answer.strip()
 
         try:
@@ -150,7 +250,13 @@ class MathValidator:
             elif answer_type == AnswerType.CHOICE:
                 # For multiple choice, validate against choices
                 choices = question_data.get("choices", [])
-                choice_labels = [c.get("label", "").upper() for c in choices]
+                if not isinstance(choices, list):
+                    choices = []
+                choice_labels = [
+                    str(choice.get("label", "")).upper()
+                    for choice in choices
+                    if isinstance(choice, dict)
+                ]
                 if answer.upper() in choice_labels:
                     return ParsedAnswer(value=answer.upper(), answer_type=answer_type, is_valid=True)
                 else:
@@ -216,10 +322,12 @@ class MathValidator:
         answer_type: Union[AnswerType, str],
     ) -> ParsedAnswer:
         """Validate that solution steps are consistent with the answer."""
+        if not isinstance(steps, list):
+            steps = []
         if not steps:
             return ParsedAnswer(value=None, answer_type=AnswerType.TEXT, is_valid=True)
 
-        answer_type = AnswerType(answer_type) if isinstance(answer_type, str) else answer_type
+        answer_type = _coerce_answer_type(answer_type)
 
         # For numeric answers, try to evaluate the last step
         if answer_type in [AnswerType.INTEGER, AnswerType.DECIMAL, AnswerType.FRACTION]:
@@ -306,10 +414,14 @@ class MathValidator:
         # For multiple choice, check choices exist
         if q_type == "multiple_choice":
             choices = question.get("question_data", {}).get("choices", [])
+            if not isinstance(choices, list):
+                choices = []
             if not choices:
                 warnings.append("Multiple choice question has no choices defined")
             else:
-                correct_count = sum(1 for c in choices if c.get("is_correct"))
+                correct_count = sum(
+                    1 for c in choices if isinstance(c, dict) and c.get("is_correct")
+                )
                 if correct_count == 0:
                     warnings.append("Multiple choice question has no correct answer marked")
                 elif correct_count > 1:
@@ -340,7 +452,7 @@ class MathValidator:
         tolerance: float = 0.01,
     ) -> bool:
         """Compare student answer with correct answer."""
-        answer_type = AnswerType(answer_type) if isinstance(answer_type, str) else answer_type
+        answer_type = _coerce_answer_type(answer_type)
 
         try:
             student_parsed = self._validate_answer(student_answer, answer_type, {}, "")

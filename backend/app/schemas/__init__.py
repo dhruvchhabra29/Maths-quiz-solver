@@ -8,6 +8,8 @@ from uuid import UUID
 from enum import Enum
 from pydantic import BaseModel, Field, EmailStr, field_validator, ConfigDict
 
+from app.core.sanitizers import sanitize_student_payload
+
 
 # =============================================================================
 # Enums (matching database)
@@ -707,13 +709,13 @@ class StudentResponse(BaseSchema):
 
 class EmailVerificationRequest(BaseSchema):
     email: EmailStr
-    campaign_token: Optional[str] = None
+    campaign_token: Optional[str] = Field(None, max_length=128)
 
 
 class OTPVerificationRequest(BaseSchema):
     email: EmailStr
     otp: str = Field(..., min_length=4, max_length=8, pattern=r"^\d+$")
-    campaign_token: Optional[str] = None
+    campaign_token: Optional[str] = Field(None, max_length=128)
 
 
 class OTPResponse(BaseSchema):
@@ -742,6 +744,18 @@ class StudentQuestionResponse(BaseSchema):
     theme_adaptation: Optional[Dict[str, Any]] = None
     themed_elements: Optional[Dict[str, Any]] = None
 
+    @field_validator(
+        "question_data",
+        "puzzle_state",
+        "theme_adaptation",
+        "themed_elements",
+        mode="before",
+    )
+    @classmethod
+    def strip_answer_data(cls, value: Any) -> Any:
+        """Ensure answer/solution fields never reach a student response."""
+        return sanitize_student_payload(value)
+
 
 # =============================================================================
 # Submission Schemas
@@ -749,7 +763,7 @@ class StudentQuestionResponse(BaseSchema):
 
 class SubmissionAnswerRequest(BaseSchema):
     question_id: UUID
-    answer: str
+    answer: str = Field(..., max_length=10_000)
 
 
 class SubmissionCreate(BaseSchema):

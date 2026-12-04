@@ -92,7 +92,7 @@ async def get_verified_student(
             EmailVerification.student_id == student.id,
             EmailVerification.campaign_id == campaign.id,
             EmailVerification.verified_at.is_not(None),
-        )
+        ).limit(1)
     )
     if not verify_result.scalar_one_or_none():
         raise HTTPException(
@@ -168,6 +168,16 @@ async def create_submission(
     if len(approved_questions) != len(question_uuids):
         raise HTTPException(status_code=400, detail="One or more questions do not belong to this campaign or are not approved")
 
+    # Total marks come from every approved question, not just the ones the
+    # student chose to answer. Otherwise a student could submit one trivial
+    # answer and have a 100% score computed against a one-question total.
+    campaign_max_score = await db.scalar(
+        select(func.coalesce(func.sum(Question.marks), 0)).where(
+            Question.campaign_id == campaign.id,
+            Question.status == QuestionStatus.APPROVED,
+        )
+    ) or 0
+
     now = datetime.now(timezone.utc)
     submission = Submission(
         campaign_id=campaign.id,
@@ -177,6 +187,7 @@ async def create_submission(
         answers=answers,
         started_at=now,
         submitted_at=now,
+        max_score=campaign_max_score,
         time_taken_seconds=time_taken_seconds,
         ip_address=ip_address,
         user_agent=user_agent,
@@ -216,7 +227,12 @@ async def get_submission(
     if not submission:
         raise HTTPException(status_code=404, detail="Submission not found")
 
-    if not is_super_admin and current_user_id is not None:
+    if not is_super_admin:
+        # Fail closed: a missing caller identity must never grant access.
+        if current_user_id is None:
+            raise HTTPException(
+                status_code=403, detail="Not authorized to view this submission"
+            )
         campaign_result = await db.execute(
             select(Campaign).where(Campaign.id == submission.campaign_id)
         )

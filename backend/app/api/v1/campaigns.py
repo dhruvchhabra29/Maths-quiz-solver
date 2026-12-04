@@ -238,16 +238,25 @@ async def update_campaign(
     if current_user.role.value != "super_admin" and campaign.creator_id != UUID(current_user.id):
         raise HTTPException(status_code=403, detail="Not authorized to edit this campaign")
 
-    # Prevent editing published campaigns (except status changes)
-    if campaign.status == CampaignStatus.PUBLISHED:
-        update_data = campaign_data.model_dump(exclude_unset=True)
-        if "status" not in update_data:
-            raise HTTPException(
-                status_code=400,
-                detail="Cannot edit published campaign. Change status first.",
-            )
-
     update_data = campaign_data.model_dump(exclude_unset=True)
+
+    # Lifecycle state must only change through the dedicated publish/close/
+    # archive endpoints, which enforce approval and ownership preconditions.
+    # Allowing a generic PATCH here would let a creator mark an unapproved
+    # campaign as published (or reopen a closed one) and bypass those checks.
+    if "status" in update_data:
+        raise HTTPException(
+            status_code=400,
+            detail="Use the dedicated publish/close/archive endpoints to change campaign status",
+        )
+
+    # Prevent editing published campaigns
+    if campaign.status == CampaignStatus.PUBLISHED:
+        raise HTTPException(
+            status_code=400,
+            detail="Cannot edit published campaign. Change status first.",
+        )
+
     for field, value in update_data.items():
         setattr(campaign, field, value)
 

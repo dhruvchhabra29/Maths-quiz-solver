@@ -29,9 +29,24 @@ _LATEX_SPECIAL_CHARS = {
 }
 _LATEX_ESCAPE_RE = re.compile("|".join(re.escape(k) for k in _LATEX_SPECIAL_CHARS))
 _DANGEROUS_LATEX_RE = re.compile(
-    r"\\(?:write18|immediate|openin|openout|newwrite|newread|input|include|catcode|read|closein|closeout)\b",
+    r"\\(?:write18|write|immediate|openin|openout|newwrite|newread|input|include|catcode|read|closein|closeout"
+    r"|special|pdfobj|pdfannot|pdfcatalog|pdfstartlink|pdfendlink|pdfdest|directlua|luaexec|shellesc)\b",
     re.IGNORECASE,
 )
+_SECRET_ENV_MARKERS = (
+    "SECRET", "PASSWORD", "TOKEN", "API_KEY", "PRIVATE_KEY", "DATABASE_URL", "SMTP",
+)
+
+
+def _safe_subprocess_env() -> dict:
+    """Environment for LaTeX subprocesses with application secrets removed."""
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if not any(marker in key.upper() for marker in _SECRET_ENV_MARKERS)
+    }
+    env.update({"openin_any": "p", "openout_any": "p"})
+    return env
 
 
 class LaTeXRenderer:
@@ -70,7 +85,7 @@ class LaTeXRenderer:
 
         tex_path = self._safe_path(work_dir, output_filename, ".tex")
         pdf_path = self._safe_path(work_dir, output_filename, ".pdf")
-        safe_env = {**os.environ, "openin_any": "p", "openout_any": "p"}
+        safe_env = _safe_subprocess_env()
 
         try:
             # Write LaTeX source
@@ -194,7 +209,7 @@ class LaTeXRenderer:
         """Validate LaTeX syntax by attempting compilation."""
         if _DANGEROUS_LATEX_RE.search(latex_source or ""):
             return False
-        safe_env = {**os.environ, "openin_any": "p", "openout_any": "p"}
+        safe_env = _safe_subprocess_env()
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp_path = Path(tmpdir)
             tex_path = tmp_path / "validate.tex"

@@ -79,6 +79,18 @@ class Settings(BaseSettings):
     OTP_RESEND_COOLDOWN_SECONDS: int = 60
     EMAIL_VERIFICATION_DOMAIN_ALLOWLIST: str = "university.edu.in"
 
+    @field_validator("DEBUG", mode="before")
+    @classmethod
+    def parse_debug_setting(cls, value):
+        """Accept common environment labels as well as boolean values."""
+        if isinstance(value, str):
+            normalized = value.strip().lower()
+            if normalized in {"release", "production", "prod", "false", "0", "no", "off"}:
+                return False
+            if normalized in {"debug", "development", "dev", "true", "1", "yes", "on"}:
+                return True
+        return value
+
     @field_validator("EMAIL_VERIFICATION_DOMAIN_ALLOWLIST")
     @classmethod
     def parse_domain_allowlist(cls, v: str) -> List[str]:

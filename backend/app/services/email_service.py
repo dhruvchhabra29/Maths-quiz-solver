@@ -13,6 +13,7 @@ from jinja2 import DictLoader
 from jinja2.sandbox import SandboxedEnvironment
 
 from app.core.config import get_settings
+from app.core.security import mask_email
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -219,11 +220,11 @@ class EmailService:
                     password=self.smtp_password,
                 )
 
-            logger.info(f"Email sent successfully to {to_email}")
+            logger.info(f"Email sent successfully to {mask_email(to_email)}")
             return True
 
         except Exception as e:
-            logger.error(f"Failed to send email to {to_email}: {e}")
+            logger.error(f"Failed to send email to {mask_email(to_email)}: {e}")
             return False
 
     async def send_otp_email(

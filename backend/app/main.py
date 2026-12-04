@@ -1,7 +1,8 @@
 """
 ThemeMath Backend - Main FastAPI Application
 """
-from collections import defaultdict, deque
+from collections import OrderedDict, deque
+import ipaddress
 import logging
 import time
 from contextlib import asynccontextmanager
@@ -10,6 +11,7 @@ from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
+from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from jose import JWTError
 
@@ -69,7 +71,8 @@ app.add_middleware(
 
 # In-memory sliding-window rate limiter state
 _rate_limit_lock = Lock()
-_rate_limit_buckets: dict[tuple[str, str], deque[float]] = defaultdict(deque)
+_rate_limit_buckets: OrderedDict[tuple[str, str], deque[float]] = OrderedDict()
+_RATE_LIMIT_MAX_BUCKETS = 10_000
 _STRICT_AUTH_PATHS = (
     f"{settings.API_V1_PREFIX}/auth/login",
     f"{settings.API_V1_PREFIX}/auth/refresh",
@@ -78,11 +81,51 @@ _STRICT_AUTH_PATHS = (
 )
 
 
+def _client_ip(request: Request) -> str:
+    """Resolve the client IP used for rate limiting.
+
+    Proxy headers are only trusted when the direct peer is loopback (the
+    documented deployment uses a same-host reverse proxy). The last
+    ``X-Forwarded-For`` entry is used because nginx appends the real peer
+    address, preventing clients from spoofing the value by sending their own
+    header.
+    """
+    direct = request.client.host if request.client else "unknown"
+    try:
+        direct_ip = ipaddress.ip_address(direct)
+    except ValueError:
+        return direct
+
+    # The deployment proxy runs on the same host. Trusting every private
+    # network peer would let any LAN client spoof another address.
+    if not direct_ip.is_loopback:
+        return direct
+
+    forwarded = request.headers.get("x-forwarded-for")
+    if forwarded:
+        candidate = forwarded.split(",")[-1].strip()
+        try:
+            ipaddress.ip_address(candidate)
+            return candidate
+        except ValueError:
+            pass
+
+    real_ip = (request.headers.get("x-real-ip") or "").strip()
+    if real_ip:
+        try:
+            ipaddress.ip_address(real_ip)
+            return real_ip
+        except ValueError:
+            pass
+
+    return direct
+
+
 @app.middleware("http")
 async def security_and_rate_limit_middleware(request: Request, call_next):
     """Apply sliding-window rate limiting and standard security response headers."""
     if settings.RATE_LIMIT_ENABLED and request.method != "OPTIONS":
-        client_ip = request.client.host if request.client else "unknown"
+        client_ip = _client_ip(request)
         path = request.url.path
         is_strict = path in _STRICT_AUTH_PATHS
         bucket_key = (client_ip, path if is_strict else "global")
@@ -91,7 +134,16 @@ async def security_and_rate_limit_middleware(request: Request, call_next):
         now = time.monotonic()
 
         with _rate_limit_lock:
-            bucket = _rate_limit_buckets[bucket_key]
+            bucket = _rate_limit_buckets.get(bucket_key)
+            if bucket is None:
+                # Evict the least recently used client bucket before adding
+                # another one, keeping memory bounded under IP churn.
+                if len(_rate_limit_buckets) >= _RATE_LIMIT_MAX_BUCKETS:
+                    _rate_limit_buckets.popitem(last=False)
+                bucket = deque()
+                _rate_limit_buckets[bucket_key] = bucket
+            else:
+                _rate_limit_buckets.move_to_end(bucket_key)
             cutoff = now - window
             while bucket and bucket[0] <= cutoff:
                 bucket.popleft()
@@ -117,9 +169,19 @@ async def security_and_rate_limit_middleware(request: Request, call_next):
 # Exception handlers
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(request: Request, exc: RequestValidationError):
+    # Never echo the submitted value back: Pydantic errors include an "input"
+    # field, which would reflect passwords/OTPs/tokens in the response body.
+    sanitized_errors = [
+        {
+            "type": error.get("type"),
+            "loc": error.get("loc", ()),
+            "msg": error.get("msg", "Invalid value"),
+        }
+        for error in exc.errors()
+    ]
     return JSONResponse(
         status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-        content={"detail": exc.errors(), "error_code": "VALIDATION_ERROR"},
+        content={"detail": sanitized_errors, "error_code": "VALIDATION_ERROR"},
     )
 
 
@@ -156,9 +218,19 @@ app.include_router(api_router, prefix=settings.API_V1_PREFIX)
 # Health check endpoint (outside API prefix for load balancers)
 @app.get("/health")
 async def health_check():
-    """Health check endpoint."""
+    """Report readiness only when the database can accept queries."""
+    try:
+        async with engine.connect() as connection:
+            await connection.execute(text("SELECT 1"))
+    except SQLAlchemyError:
+        logger.exception("Health check failed: database unavailable")
+        return JSONResponse(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            content={"status": "unhealthy", "error_code": "DATABASE_UNAVAILABLE"},
+        )
+
     return {
-        "status": "healthy",
+        "status": "ready",
         "app": settings.APP_NAME,
         "version": settings.APP_VERSION,
     }

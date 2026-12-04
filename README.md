@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 # ThemeMath — Mathematics Puzzle & Competition Platform for Universities
 
 [![Version](https://img.shields.io/badge/version-2.0.0-blue.svg)](https://github.com/dhruvchhabra29/Maths-quiz-solver)
@@ -202,7 +201,7 @@ Beyond traditional questions, ThemeMath generates **playable puzzles** that stud
 | 7. Results | See score, rank, per-question breakdown (when enabled) | After contest |
 
 **No accounts, no passwords, no app installs.** Just a browser.
-=======
+
 # ThemeMath — AI-Powered Themed Mathematics Puzzle & Competition Platform
 
 [![Version](https://img.shields.io/badge/version-2.0.0-blue.svg)](https://github.com/dhruvchhabra29/Maths-quiz-solver)
@@ -286,8 +285,8 @@ python -m venv venv
 source venv/bin/activate
 pip install -r requirements.txt
 cp ../.env.example .env
-# Edit .env with your configuration
-alembic upgrade head
+# Edit .env: set DATABASE_URL to a running PostgreSQL database
+# Tables are created automatically at startup (init_db); alembic is optional.
 uvicorn app.main:app --reload --port 8000
 ```
 
@@ -465,13 +464,11 @@ This project is licensed under the MIT License - see [LICENSE](LICENSE) for deta
 ## Support
 
 For issues and feature requests, please use the [GitHub Issues](https://github.com/dhruvchhabra29/Maths-quiz-solver/issues) page.
->>>>>>> dae3aa8 (Complete AI question generation, validation, and submission backends + config hardening)
 
 ---
 
 ## Screenshots
 
-<<<<<<< HEAD
 ### Teacher's Dashboard — Your Command Center
 ![Admin Dashboard](docs/screenshots/admin-dashboard.png)
 *See all competitions, quick stats, recent activity at a glance*
@@ -770,7 +767,7 @@ Whether you're a professor wanting to spice up your calculus class, a student co
 ---
 
 *Built with ☕ for university mathematics education*
-=======
+
 ### Administrator Dashboard
 ![Admin Dashboard](docs/screenshots/admin-dashboard.png)
 *Campaign overview with real-time statistics and quick actions*
@@ -804,4 +801,3 @@ Whether you're a professor wanting to spice up your calculus class, a student co
 ---
 
 **Built for university mathematics education** 🎓
->>>>>>> dae3aa8 (Complete AI question generation, validation, and submission backends + config hardening)

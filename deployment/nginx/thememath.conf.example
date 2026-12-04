@@ -59,6 +59,14 @@ server {
         access_log off;
     }
 
+    # Never expose LaTeX sources, compiler logs, or auxiliary files that may
+    # contain filesystem paths or unpublished content.
+    location ~* ^/(posters|qr_codes|uploads)/.*\.(tex|log|aux|out|toc|fls|fdb_latexmk|synctex\.gz)$ {
+        deny all;
+        access_log off;
+        log_not_found off;
+    }
+
     # Static files - Posters
     location /posters/ {
         alias /opt/thememath/posters/;

@@ -2,7 +2,7 @@
 ThemeMath Backend - Student API Routes
 """
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, status, Query, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -47,22 +47,38 @@ settings = get_settings()
 
 
 async def _resolve_campaign_id(db: AsyncSession, campaign_token: Optional[str]) -> Optional[UUID]:
-    """Resolve a QR token string or campaign UUID string to a campaign UUID."""
+    """Resolve a QR token string or campaign UUID string to a campaign UUID.
+
+    Only active, unexpired QR tokens attached to published campaigns are
+    accepted; the UUID fallback is likewise restricted to published campaigns
+    so OTPs cannot be requested for drafts or revoked campaigns.
+    """
     if not campaign_token:
         return None
 
-    qr_result = await db.execute(select(QRToken).where(QRToken.token == campaign_token))
-    qr_token = qr_result.scalar_one_or_none()
-    if qr_token:
-        return qr_token.campaign_id
+    qr_result = await db.execute(
+        select(QRToken, Campaign)
+        .join(Campaign, QRToken.campaign_id == Campaign.id)
+        .where(QRToken.token == campaign_token)
+    )
+    qr_row = qr_result.first()
+    if qr_row:
+        qr_token, campaign = qr_row
+        if not qr_token.is_active:
+            raise HTTPException(status_code=403, detail="Campaign access revoked")
+        if qr_token.expires_at and qr_token.expires_at < datetime.now(timezone.utc):
+            raise HTTPException(status_code=403, detail="Campaign expired")
+        if campaign.status != CampaignStatus.PUBLISHED:
+            raise HTTPException(status_code=403, detail="Campaign not published")
+        return campaign.id
 
     try:
         campaign_uuid = UUID(campaign_token)
     except ValueError:
         raise HTTPException(status_code=404, detail="Invalid campaign token")
 
-    campaign_exists = await db.scalar(select(Campaign.id).where(Campaign.id == campaign_uuid))
-    if not campaign_exists:
+    campaign = await db.scalar(select(Campaign).where(Campaign.id == campaign_uuid))
+    if not campaign or campaign.status != CampaignStatus.PUBLISHED:
         raise HTTPException(status_code=404, detail="Invalid campaign token")
     return campaign_uuid
 
@@ -171,6 +187,7 @@ async def request_otp(
     # Generate new OTP
     otp = generate_otp(settings.OTP_LENGTH)
     otp_hash = hash_otp(otp)
+    expires_at = datetime.now(timezone.utc) + timedelta(minutes=settings.OTP_EXPIRY_MINUTES)
 
     # Create verification record
     verification = EmailVerification(
@@ -179,7 +196,7 @@ async def request_otp(
         email=email,
         otp_hash=otp_hash,
         max_attempts=settings.OTP_MAX_ATTEMPTS,
-        expires_at=func.now() + func.make_interval(mins=settings.OTP_EXPIRY_MINUTES),
+        expires_at=expires_at,
         ip_address=http_request.client.host if http_request.client else None,
         user_agent=http_request.headers.get("user-agent"),
     )
@@ -226,8 +243,14 @@ async def verify_otp_endpoint(
 
     if campaign_id is not None:
         query = query.where(EmailVerification.campaign_id == campaign_id)
+    else:
+        # Never let a campaign-scoped OTP be consumed by an unscoped
+        # verification request (or vice versa).
+        query = query.where(EmailVerification.campaign_id.is_(None))
 
-    query = query.order_by(EmailVerification.created_at.desc())
+    # Serialize concurrent verification attempts for the same row so the
+    # attempt counter cannot be bypassed by racing requests.
+    query = query.order_by(EmailVerification.created_at.desc()).limit(1).with_for_update()
     result = await db.execute(query)
     verification = result.scalar_one_or_none()
 
@@ -323,7 +346,7 @@ async def get_campaign_questions(
             EmailVerification.student_id == student.id,
             EmailVerification.campaign_id == campaign.id,
             EmailVerification.verified_at.is_not(None),
-        )
+        ).limit(1)
     )
     if not verify_result.scalar_one_or_none():
         raise HTTPException(status_code=403, detail="Email not verified for this campaign")
