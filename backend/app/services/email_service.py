@@ -9,9 +9,11 @@ from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 
 import aiosmtplib
-from jinja2 import Environment, DictLoader
+from jinja2 import DictLoader
+from jinja2.sandbox import SandboxedEnvironment
 
 from app.core.config import get_settings
+from app.core.security import mask_email
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -149,8 +151,11 @@ class EmailService:
         self.from_email = settings.EMAIL_FROM
         self.from_name = settings.EMAIL_FROM_NAME
 
-        # Setup Jinja2 environment
-        self.template_env = Environment(loader=DictLoader(EMAIL_TEMPLATES))
+        # Setup sandboxed Jinja2 environment with HTML autoescaping
+        self.template_env = SandboxedEnvironment(
+            loader=DictLoader(EMAIL_TEMPLATES),
+            autoescape=True,
+        )
 
     async def send_email(
         self,
@@ -173,11 +178,15 @@ class EmailService:
                 contact_email=settings.INSTITUTION_CONTACT_EMAIL,
             )
 
+            # Sanitize headers against CRLF injection
+            clean_to = to_email.replace("\r", "").replace("\n", "").strip()
+            clean_subject = subject.replace("\r", "").replace("\n", " ").strip()
+
             # Create message
             message = MIMEMultipart("alternative")
-            message["Subject"] = subject
+            message["Subject"] = clean_subject
             message["From"] = f"{self.from_name} <{self.from_email}>"
-            message["To"] = to_email
+            message["To"] = clean_to
 
             # Add HTML part
             html_part = MIMEText(html_content, "html", "utf-8")
@@ -211,11 +220,11 @@ class EmailService:
                     password=self.smtp_password,
                 )
 
-            logger.info(f"Email sent successfully to {to_email}")
+            logger.info(f"Email sent successfully to {mask_email(to_email)}")
             return True
 
         except Exception as e:
-            logger.error(f"Failed to send email to {to_email}: {e}")
+            logger.error(f"Failed to send email to {mask_email(to_email)}: {e}")
             return False
 
     async def send_otp_email(

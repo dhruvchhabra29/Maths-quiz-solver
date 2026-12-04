@@ -3,7 +3,7 @@ ThemeMath Backend - Core Configuration
 """
 from functools import lru_cache
 from typing import List, Optional
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -23,7 +23,7 @@ class Settings(BaseSettings):
     APP_NAME: str = "ThemeMath"
     APP_VERSION: str = "2.0.0"
     ENVIRONMENT: str = "development"
-    DEBUG: bool = True
+    DEBUG: bool = False
     SECRET_KEY: str = Field(..., min_length=32)
     API_V1_PREFIX: str = "/api/v1"
 
@@ -79,6 +79,18 @@ class Settings(BaseSettings):
     OTP_RESEND_COOLDOWN_SECONDS: int = 60
     EMAIL_VERIFICATION_DOMAIN_ALLOWLIST: str = "university.edu.in"
 
+    @field_validator("DEBUG", mode="before")
+    @classmethod
+    def parse_debug_setting(cls, value):
+        """Accept common environment labels as well as boolean values."""
+        if isinstance(value, str):
+            normalized = value.strip().lower()
+            if normalized in {"release", "production", "prod", "false", "0", "no", "off"}:
+                return False
+            if normalized in {"debug", "development", "dev", "true", "1", "yes", "on"}:
+                return True
+        return value
+
     @field_validator("EMAIL_VERIFICATION_DOMAIN_ALLOWLIST")
     @classmethod
     def parse_domain_allowlist(cls, v: str) -> List[str]:
@@ -105,6 +117,7 @@ class Settings(BaseSettings):
     RATE_LIMIT_WINDOW_SECONDS: int = 60
 
     CORS_ORIGINS: str = "http://localhost:3000,http://127.0.0.1:3000"
+    CORS_ALLOW_CREDENTIALS: bool = True
 
     @field_validator("CORS_ORIGINS")
     @classmethod
@@ -159,11 +172,28 @@ class Settings(BaseSettings):
 
     @property
     def cors_origins_list(self) -> List[str]:
-        return self.parse_cors_origins(self.CORS_ORIGINS)
+        # CORS_ORIGENS is already parsed to a list by the field validator
+        return self.CORS_ORIGINS
 
     @property
     def allowed_email_domains(self) -> List[str]:
-        return self.parse_domain_allowlist(self.EMAIL_VERIFICATION_DOMAIN_ALLOWLIST)
+        # EMAIL_VERIFICATION_DOMAIN_ALLOWLIST is already parsed to a list
+        # by the field validator
+        return self.EMAIL_VERIFICATION_DOMAIN_ALLOWLIST
+
+    @model_validator(mode="after")
+    def validate_security_settings(self) -> "Settings":
+        """Enforce safe CORS and production security defaults."""
+        if self.CORS_ALLOW_CREDENTIALS and "*" in self.CORS_ORIGINS:
+            raise ValueError("CORS_ORIGINS cannot contain '*' when CORS_ALLOW_CREDENTIALS is enabled")
+        if self.ENVIRONMENT.lower() == "production":
+            if self.DEBUG:
+                raise ValueError("DEBUG must be False in production")
+            if not self.SESSION_COOKIE_SECURE:
+                raise ValueError("SESSION_COOKIE_SECURE must be True in production")
+            if "change-in-production" in self.SECRET_KEY:
+                raise ValueError("SECRET_KEY must not use the example placeholder in production")
+        return self
 
 
 @lru_cache

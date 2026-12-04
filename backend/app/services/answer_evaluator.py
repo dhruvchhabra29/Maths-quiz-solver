@@ -50,27 +50,27 @@ class AnswerEvaluator:
         total_score = 0
         max_score = 0
 
-        # Build question lookup
-        question_map = {q.id: q for q in questions}
+        # Build a lookup of submitted answers by question id.
+        answer_map = {answer.question_id: answer for answer in submission.answers_detail}
 
-        for answer in submission.answers_detail:
-            question = question_map.get(answer.question_id)
-            if not question:
-                logger.warning(f"Question {answer.question_id} not found for submission {submission.id}")
-                continue
-
+        # Evaluate every approved question (including unanswered ones) so the
+        # score denominator is the full campaign total. Iterating only over
+        # submitted answers would let a student submit one trivial answer and
+        # still be scored as 100%.
+        for question in questions:
+            answer = answer_map.get(question.id)
             result = self.evaluate_answer(
-                student_answer=answer.answer,
+                student_answer=answer.answer if answer else "",
                 question=question,
                 negative_marking=negative_marking,
             )
 
-            # Update submission answer
-            answer.is_correct = result.is_correct
-            answer.marks_awarded = result.marks_awarded
-            answer.max_marks = result.max_marks
-            answer.evaluation_details = result.evaluation_details
-            answer.evaluated_at = func.now()
+            if answer is not None:
+                answer.is_correct = result.is_correct
+                answer.marks_awarded = result.marks_awarded
+                answer.max_marks = result.max_marks
+                answer.evaluation_details = result.evaluation_details
+                answer.evaluated_at = func.now()
 
             answer_results.append(result)
             total_score += result.marks_awarded

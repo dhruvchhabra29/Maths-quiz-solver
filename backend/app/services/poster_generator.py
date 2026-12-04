@@ -4,18 +4,54 @@ Generates posters in PDF, PNG, and LaTeX formats.
 """
 import os
 import logging
+import re
 import subprocess
 import tempfile
 from typing import Optional, Dict, Any, List
 from uuid import UUID
 from pathlib import Path
 
-from jinja2 import Environment, FileSystemLoader, select_autoescape
+from jinja2 import FileSystemLoader, select_autoescape
+from jinja2.sandbox import SandboxedEnvironment
 from app.core.config import get_settings
 from app.models import Poster, PosterMode, PosterTemplate, Campaign, Question, QuestionStatus, QuestionType
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
+
+_HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+_DANGEROUS_LATEX_RE = re.compile(
+    r"\\(?:write18|write|immediate|openin|openout|newwrite|newread|input|include|catcode|read|closein|closeout"
+    r"|special|pdfobj|pdfannot|pdfcatalog|pdfstartlink|pdfendlink|pdfdest|directlua|luaexec|shellesc)\b",
+    re.IGNORECASE,
+)
+_LATEX_SPECIAL_CHARS = {
+    "\\": r"\textbackslash{}",
+    "&": r"\&",
+    "%": r"\%",
+    "$": r"\$",
+    "#": r"\#",
+    "_": r"\_",
+    "{": r"\{",
+    "}": r"\}",
+    "~": r"\textasciitilde{}",
+    "^": r"\textasciicircum{}",
+}
+_LATEX_ESCAPE_RE = re.compile("|".join(re.escape(k) for k in _LATEX_SPECIAL_CHARS))
+_SECRET_ENV_MARKERS = (
+    "SECRET", "PASSWORD", "TOKEN", "API_KEY", "PRIVATE_KEY", "DATABASE_URL", "SMTP",
+)
+
+
+def _safe_subprocess_env() -> dict:
+    """Environment for LaTeX subprocesses with application secrets removed."""
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if not any(marker in key.upper() for marker in _SECRET_ENV_MARKERS)
+    }
+    env.update({"openin_any": "p", "openout_any": "p"})
+    return env
 
 
 class PosterGenerator:
@@ -31,13 +67,19 @@ class PosterGenerator:
         self.output_dir.mkdir(parents=True, exist_ok=True)
         self.qr_dir.mkdir(parents=True, exist_ok=True)
 
-        # Setup Jinja2 environment
-        self.jinja_env = Environment(
+        # Setup sandboxed Jinja2 environment
+        self.jinja_env = SandboxedEnvironment(
             loader=FileSystemLoader(str(self.template_dir)),
             autoescape=select_autoescape(['tex', 'latex']),
             trim_blocks=True,
             lstrip_blocks=True,
         )
+
+    @staticmethod
+    def validate_template_source(template_str: str) -> None:
+        """Reject dangerous LaTeX primitives in user-supplied templates."""
+        if _DANGEROUS_LATEX_RE.search(template_str or ""):
+            raise ValueError("Template contains disallowed LaTeX commands")
 
     def generate_poster(
         self,
@@ -89,26 +131,41 @@ class PosterGenerator:
             # Show all approved questions for full puzzle sheet
             display_questions = questions
 
-        # Format questions for LaTeX
+        # Format questions for LaTeX (escape all string fields)
         formatted_questions = []
         for i, q in enumerate(display_questions, 1):
             formatted_questions.append({
                 "number": i,
-                "text": self._escape_latex(q.question_text),
+                "text": self._escape_latex(q.question_text or ""),
                 "marks": q.marks,
                 "difficulty": q.difficulty,
-                "category": q.category,
-                "puzzle_type": q.question_type.value if q.question_type else "question",
+                "category": self._escape_latex(q.category or ""),
+                "puzzle_type": self._escape_latex(q.question_type.value if q.question_type else "question"),
                 "puzzle_preview": self._generate_puzzle_preview_latex(q),
             })
 
         # Get web-sourced background image
         background_image_url = None
-        background_attribution = None
         if poster.background_image_id:
-            from app.services.web_image_service import WebImageService
-            # Note: In production, would fetch from DB
             pass
+
+        # Sanitize color palette strictly to valid #RRGGBB hex values
+        default_palette = self._get_default_palette()
+        raw_palette = poster.color_palette if isinstance(poster.color_palette, dict) else {}
+        safe_palette = {
+            k: (v if isinstance(v, str) and _HEX_COLOR_RE.match(v) else default_palette.get(k, "#000000"))
+            for k, v in {**default_palette, **raw_palette}.items()
+        }
+
+        # Validate qr_code_path stays within qr_dir/output_dir and has no LaTeX metacharacters
+        safe_qr_path: Optional[str] = None
+        if qr_code_path:
+            resolved_qr = Path(qr_code_path).resolve()
+            if (
+                resolved_qr.is_relative_to(self.qr_dir.resolve())
+                or resolved_qr.is_relative_to(self.output_dir.resolve())
+            ) and not _LATEX_ESCAPE_RE.search(str(resolved_qr)):
+                safe_qr_path = str(resolved_qr)
 
         # QR code placement config
         qr_corner = poster.qr_corner or "bottom-right"
@@ -121,16 +178,27 @@ class PosterGenerator:
         if poster.show_puzzle_preview and poster.puzzle_preview_data:
             puzzle_preview_data = poster.puzzle_preview_data
 
+        raw_qr_url = getattr(campaign, "qr_url", "") or ""
+        safe_campaign = {
+            "id": campaign.id,
+            "title": self._escape_latex(campaign.title or ""),
+            "theme": self._escape_latex(campaign.theme or ""),
+            "description": self._escape_latex(campaign.description or ""),
+            "instructions": self._escape_latex(campaign.instructions or ""),
+            "qr_url": self._escape_latex(raw_qr_url),
+        }
+
+        raw_footer = poster.footer_text or f"Organized by {settings.INSTITUTION_NAME}"
         context = {
             "poster": poster,
-            "campaign": campaign,
+            "campaign": safe_campaign,
             "questions": formatted_questions,
-            "qr_code_path": qr_code_path,
-            "institution_name": settings.INSTITUTION_NAME,
+            "qr_code_path": safe_qr_path,
+            "institution_name": self._escape_latex(settings.INSTITUTION_NAME),
             "institution_logo": settings.INSTITUTION_LOGO_URL,
-            "color_palette": poster.color_palette or self._get_default_palette(),
-            "typography": poster.typography or self._get_default_typography(),
-            "footer_text": poster.footer_text or f"Organized by {settings.INSTITUTION_NAME}",
+            "color_palette": safe_palette,
+            "typography": self._get_default_typography(),
+            "footer_text": self._escape_latex(raw_footer),
             "print_size": poster.print_size.value,
             "custom_width": poster.custom_width_mm,
             "custom_height": poster.custom_height_mm,
@@ -140,7 +208,7 @@ class PosterGenerator:
             "qr_margin_percent": qr_margin_percent,
             "qr_design": qr_design,
             "background_image_url": background_image_url,
-            "background_attribution": poster.background_attribution,
+            "background_attribution": self._escape_latex(poster.background_attribution or "") if poster.background_attribution else None,
             "puzzle_preview_data": puzzle_preview_data,
             "show_puzzle_preview": poster.show_puzzle_preview,
         }
@@ -152,6 +220,7 @@ class PosterGenerator:
         # Use custom template if provided, otherwise use default
         if poster.template_id and poster.template:
             template_str = poster.template.latex_template
+            self.validate_template_source(template_str)
             template = self.jinja_env.from_string(template_str)
         else:
             # Use default template based on mode
@@ -165,8 +234,21 @@ class PosterGenerator:
         return template.render(**context)
 
     def _compile_latex_to_pdf(self, latex_path: Path) -> Optional[Path]:
-        """Compile LaTeX to PDF using pdflatex."""
+        """Compile LaTeX to PDF using pdflatex with shell-escape disabled."""
         pdf_path = latex_path.with_suffix(".pdf")
+        safe_env = _safe_subprocess_env()
+
+        # Defense in depth: re-validate the fully rendered source (custom
+        # templates are already checked, but this also covers any future
+        # context value that bypasses escaping).
+        try:
+            rendered_source = latex_path.read_text(encoding="utf-8")
+        except OSError as e:
+            logger.error(f"Unable to read LaTeX source: {e}")
+            return None
+        if _DANGEROUS_LATEX_RE.search(rendered_source):
+            logger.error("Rejected LaTeX source containing disallowed commands")
+            return None
 
         try:
             # Run pdflatex twice for proper references
@@ -174,6 +256,7 @@ class PosterGenerator:
                 result = subprocess.run(
                     [
                         settings.LATEX_COMPILER,
+                        "-no-shell-escape",
                         "-interaction=nonstopmode",
                         "-output-directory", str(self.output_dir),
                         str(latex_path),
@@ -181,6 +264,7 @@ class PosterGenerator:
                     capture_output=True,
                     text=True,
                     timeout=settings.LATEX_COMPILE_TIMEOUT,
+                    env=safe_env,
                 )
 
                 if result.returncode != 0:
@@ -243,22 +327,10 @@ class PosterGenerator:
         return None
 
     def _escape_latex(self, text: str) -> str:
-        """Escape special LaTeX characters."""
-        replacements = {
-            "&": r"\&",
-            "%": r"\%",
-            "$": r"\$",
-            "#": r"\#",
-            "_": r"\_",
-            "{": r"\{",
-            "}": r"\}",
-            "~": r"\textasciitilde{}",
-            "^": r"\textasciicircum{}",
-            "\\": r"\textbackslash{}",
-        }
-        for char, replacement in replacements.items():
-            text = text.replace(char, replacement)
-        return text
+        """Escape special LaTeX characters in a single pass."""
+        if not text:
+            return ""
+        return _LATEX_ESCAPE_RE.sub(lambda m: _LATEX_SPECIAL_CHARS[m.group(0)], str(text))
 
     def _generate_puzzle_preview_latex(self, question: Question) -> str:
         """Generate LaTeX preview for puzzle on poster."""
@@ -300,12 +372,13 @@ class PosterGenerator:
                 if val == 0:
                     cells.append(r"\cellcolor{gray!20}")
                 else:
-                    cells.append(str(val))
+                    cells.append(self._escape_latex(str(val)))
             latex += " & ".join(cells) + r" \\" + "\n"
             latex += r"\hline" + "\n"
 
         latex += r"\end{tabular}"
-        theme = getattr(question, 'theme_adaptation', {}).get('theme', 'Theme')
+        raw_theme = (getattr(question, 'theme_adaptation', None) or {}).get('theme', 'Theme')
+        theme = self._escape_latex(str(raw_theme))
         return f"""
 \\begin{{center}}
 \\small {theme} Sudoku Preview ({size}x{size})
@@ -326,12 +399,12 @@ class PosterGenerator:
         latex += r"\hline" + "\n"
 
         for row in grid:
-            cells = [str(val) if val != 0 else r"\cellcolor{gray!20}" for val in row]
+            cells = [self._escape_latex(str(val)) if val != 0 else r"\cellcolor{gray!20}" for val in row]
             latex += " & ".join(cells) + r" \\" + "\n"
             latex += r"\hline" + "\n"
 
         latex += r"\end{tabular}"
-        magic_constant = question.question_data.get("magic_constant", "?")
+        magic_constant = self._escape_latex(str(question.question_data.get("magic_constant", "?")))
         return f"""
 \\begin{{center}}
 \\small Magic Square Preview (Sum = {magic_constant})
@@ -413,7 +486,7 @@ class PosterGenerator:
     \vspace{1.5cm}
 
     \begin{tcolorbox}[colback=light, colframe=primary, width=0.9\textwidth]
-        {{ campaign.description | safe }}
+        {{ campaign.description }}
     \end{tcolorbox}
 
     \vspace{1cm}
@@ -490,7 +563,7 @@ class PosterGenerator:
 \end{center}
 
 \begin{tcolorbox}[colback=light, colframe=primary, width=\textwidth]
-    {{ campaign.instructions | safe }}
+    {{ campaign.instructions }}
 \end{tcolorbox}
 
 \vspace{1cm}

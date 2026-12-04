@@ -1,7 +1,7 @@
 """
 ThemeMath Backend - Authentication API Routes
 """
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, status, Response, Request
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,7 +18,13 @@ from app.core.security import (
     decode_token,
     verify_token,
 )
-from app.core.permissions import CurrentUser, Role, get_current_user
+from app.core.permissions import (
+    CurrentUser,
+    Permission,
+    Role,
+    get_current_user,
+    require_permission,
+)
 from app.models import User, UserRole
 from app.schemas import (
     LoginRequest,
@@ -37,6 +43,10 @@ router = APIRouter()
 settings = get_settings()
 
 
+MAX_FAILED_LOGIN_ATTEMPTS = 5
+LOCKOUT_DURATION = timedelta(minutes=15)
+
+
 @router.post("/login", response_model=LoginResponse, summary="User login")
 async def login(
     response: Response,
@@ -44,11 +54,23 @@ async def login(
     db: AsyncSession = Depends(get_db),
 ):
     """Authenticate user and return access/refresh tokens."""
-    # Find user by email
-    result = await db.execute(select(User).where(User.email == credentials.email))
+    email = credentials.email.lower().strip()
+    result = await db.execute(select(User).where(User.email == email))
     user = result.scalar_one_or_none()
 
+    now = datetime.now(timezone.utc)
+    if user and user.locked_until and user.locked_until > now:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Account temporarily locked due to failed login attempts. Try again later.",
+        )
+
     if not user or not verify_password(credentials.password, user.hashed_password):
+        if user:
+            user.failed_login_attempts = (user.failed_login_attempts or 0) + 1
+            if user.failed_login_attempts >= MAX_FAILED_LOGIN_ATTEMPTS:
+                user.locked_until = now + LOCKOUT_DURATION
+            await db.commit()
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password",
@@ -59,6 +81,12 @@ async def login(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Account is deactivated",
         )
+
+    user.failed_login_attempts = 0
+    user.locked_until = None
+    user.last_login_at = now
+    await db.commit()
+    await db.refresh(user)
 
     # Create tokens
     access_token = create_access_token(
@@ -94,25 +122,54 @@ async def login(
 
 
 @router.post("/refresh", response_model=Token, summary="Refresh access token")
-async def refresh_token(request: RefreshTokenRequest):
-    """Refresh access token using refresh token."""
+async def refresh_token(
+    request: RefreshTokenRequest,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+):
+    """Refresh access token using refresh token after verifying user status in DB."""
     payload = verify_token(request.refresh_token, token_type="refresh")
-    if not payload:
+    if not payload or not payload.get("sub"):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired refresh token",
         )
 
+    try:
+        user_id = UUID(str(payload["sub"]))
+    except (ValueError, TypeError):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid refresh token subject",
+        )
+
+    result = await db.execute(select(User).where(User.id == user_id))
+    user = result.scalar_one_or_none()
+    if not user or not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="User not found or deactivated",
+        )
+
     access_token = create_access_token(
         data={
-            "sub": payload["sub"],
-            "email": payload["email"],
-            "name": payload.get("name", ""),
-            "role": payload.get("role", "student"),
+            "sub": str(user.id),
+            "email": user.email,
+            "name": user.full_name,
+            "role": user.role.value,
         }
     )
     new_refresh_token = create_refresh_token(
-        data={"sub": payload["sub"], "email": payload["email"]}
+        data={"sub": str(user.id), "email": user.email}
+    )
+
+    response.set_cookie(
+        key=settings.SESSION_COOKIE_NAME,
+        value=access_token,
+        httponly=settings.SESSION_COOKIE_HTTPONLY,
+        secure=settings.SESSION_COOKIE_SECURE,
+        samesite=settings.SESSION_COOKIE_SAMESITE,
+        max_age=settings.SESSION_EXPIRE_MINUTES * 60,
     )
 
     return Token(
@@ -125,24 +182,28 @@ async def refresh_token(request: RefreshTokenRequest):
 @router.post("/logout", summary="User logout")
 async def logout(response: Response):
     """Logout user by clearing cookies."""
-    response.delete_cookie(key=settings.SESSION_COOKIE_NAME)
+    response.delete_cookie(
+        key=settings.SESSION_COOKIE_NAME,
+        httponly=settings.SESSION_COOKIE_HTTPONLY,
+        secure=settings.SESSION_COOKIE_SECURE,
+        samesite=settings.SESSION_COOKIE_SAMESITE,
+    )
     return {"message": "Logged out successfully"}
 
 
 @router.get("/me", response_model=UserResponse, summary="Get current user")
 async def get_me(current_user: CurrentUser = Depends(get_current_user)):
     """Get current authenticated user info."""
-    # In production, fetch from DB
     return UserResponse(
         id=UUID(current_user.id),
         email=current_user.email,
         full_name=current_user.full_name,
-        role=current_user.role,
+        role=UserRole(current_user.role.value),
         is_active=current_user.is_active,
-        is_verified=True,  # TODO: fetch from DB
-        created_at=current_user.created_at if hasattr(current_user, 'created_at') else None,
-        updated_at=current_user.updated_at if hasattr(current_user, 'updated_at') else None,
-        last_login_at=None,
+        is_verified=current_user.is_verified,
+        created_at=current_user.created_at or datetime.now(timezone.utc),
+        updated_at=current_user.updated_at or datetime.now(timezone.utc),
+        last_login_at=current_user.last_login_at,
     )
 
 
@@ -175,20 +236,17 @@ async def change_password(
 @router.post("/users", response_model=UserResponse, status_code=status.HTTP_201_CREATED, summary="Create user (admin)")
 async def create_user(
     user_data: UserCreate,
-    current_user: CurrentUser = Depends(get_current_user),
+    current_user: CurrentUser = Depends(require_permission(Permission.MANAGE_ADMINS)),
     db: AsyncSession = Depends(get_db),
 ):
     """Create a new user (admin only)."""
-    if not current_user.has_permission("manage_admins"):
-        raise HTTPException(status_code=403, detail="Insufficient permissions")
-
-    # Check if email exists
-    result = await db.execute(select(User).where(User.email == user_data.email))
+    normalized_email = user_data.email.lower().strip()
+    result = await db.execute(select(User).where(User.email == normalized_email))
     if result.scalar_one_or_none():
         raise HTTPException(status_code=400, detail="Email already registered")
 
     user = User(
-        email=user_data.email,
+        email=normalized_email,
         hashed_password=hash_password(user_data.password),
         full_name=user_data.full_name,
         role=user_data.role,
@@ -203,13 +261,10 @@ async def create_user(
 
 @router.get("/users", response_model=list[UserResponse], summary="List users (admin)")
 async def list_users(
-    current_user: CurrentUser = Depends(get_current_user),
+    current_user: CurrentUser = Depends(require_permission(Permission.MANAGE_ADMINS)),
     db: AsyncSession = Depends(get_db),
 ):
     """List all users (admin only)."""
-    if not current_user.has_permission("manage_admins"):
-        raise HTTPException(status_code=403, detail="Insufficient permissions")
-
     result = await db.execute(select(User).order_by(User.created_at.desc()))
     users = result.scalars().all()
 
@@ -220,13 +275,10 @@ async def list_users(
 async def update_user(
     user_id: UUID,
     user_data: UserUpdate,
-    current_user: CurrentUser = Depends(get_current_user),
+    current_user: CurrentUser = Depends(require_permission(Permission.MANAGE_ADMINS)),
     db: AsyncSession = Depends(get_db),
 ):
     """Update user (admin only)."""
-    if not current_user.has_permission("manage_admins"):
-        raise HTTPException(status_code=403, detail="Insufficient permissions")
-
     result = await db.execute(select(User).where(User.id == user_id))
     user = result.scalar_one_or_none()
 
@@ -234,6 +286,15 @@ async def update_user(
         raise HTTPException(status_code=404, detail="User not found")
 
     update_data = user_data.model_dump(exclude_unset=True)
+    if "email" in update_data and update_data["email"] is not None:
+        normalized_email = update_data["email"].lower().strip()
+        existing = await db.execute(
+            select(User).where(User.email == normalized_email, User.id != user_id)
+        )
+        if existing.scalar_one_or_none():
+            raise HTTPException(status_code=400, detail="Email already registered")
+        update_data["email"] = normalized_email
+
     for field, value in update_data.items():
         setattr(user, field, value)
 

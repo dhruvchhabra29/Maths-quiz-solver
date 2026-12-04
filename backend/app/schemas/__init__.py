@@ -8,6 +8,8 @@ from uuid import UUID
 from enum import Enum
 from pydantic import BaseModel, Field, EmailStr, field_validator, ConfigDict
 
+from app.core.sanitizers import sanitize_student_payload
+
 
 # =============================================================================
 # Enums (matching database)
@@ -239,6 +241,19 @@ class UserBase(BaseSchema):
 
 class UserCreate(UserBase):
     password: str = Field(..., min_length=8, max_length=128)
+
+    @field_validator("password")
+    @classmethod
+    def validate_password_strength(cls, v: str) -> str:
+        if len(v) < 8:
+            raise ValueError("Password must be at least 8 characters")
+        if not any(c.isupper() for c in v):
+            raise ValueError("Password must contain at least one uppercase letter")
+        if not any(c.islower() for c in v):
+            raise ValueError("Password must contain at least one lowercase letter")
+        if not any(c.isdigit() for c in v):
+            raise ValueError("Password must contain at least one digit")
+        return v
 
 
 class UserUpdate(BaseSchema):
@@ -694,13 +709,13 @@ class StudentResponse(BaseSchema):
 
 class EmailVerificationRequest(BaseSchema):
     email: EmailStr
-    campaign_token: Optional[str] = None
+    campaign_token: Optional[str] = Field(None, max_length=128)
 
 
 class OTPVerificationRequest(BaseSchema):
     email: EmailStr
     otp: str = Field(..., min_length=4, max_length=8, pattern=r"^\d+$")
-    campaign_token: Optional[str] = None
+    campaign_token: Optional[str] = Field(None, max_length=128)
 
 
 class OTPResponse(BaseSchema):
@@ -708,6 +723,38 @@ class OTPResponse(BaseSchema):
     message: str
     verification_id: Optional[UUID] = None
     expires_at: Optional[datetime] = None
+    student_token: Optional[str] = None
+
+
+class StudentQuestionResponse(BaseSchema):
+    """Question payload exposed to verified students (answers and solutions omitted)."""
+    id: UUID
+    campaign_id: UUID
+    question_number: int
+    category: str
+    difficulty: int
+    question_type: QuestionType
+    question_text: str
+    question_data: Dict[str, Any] = Field(default_factory=dict)
+    answer_type: AnswerType
+    marks: int
+    puzzle_category: Optional[PuzzleCategory] = None
+    puzzle_difficulty: Optional[PuzzleDifficulty] = None
+    puzzle_state: Dict[str, Any] = Field(default_factory=dict)
+    theme_adaptation: Optional[Dict[str, Any]] = None
+    themed_elements: Optional[Dict[str, Any]] = None
+
+    @field_validator(
+        "question_data",
+        "puzzle_state",
+        "theme_adaptation",
+        "themed_elements",
+        mode="before",
+    )
+    @classmethod
+    def strip_answer_data(cls, value: Any) -> Any:
+        """Ensure answer/solution fields never reach a student response."""
+        return sanitize_student_payload(value)
 
 
 # =============================================================================
@@ -716,13 +763,14 @@ class OTPResponse(BaseSchema):
 
 class SubmissionAnswerRequest(BaseSchema):
     question_id: UUID
-    answer: str
+    answer: str = Field(..., max_length=10_000)
 
 
 class SubmissionCreate(BaseSchema):
-    campaign_token: str
-    answers: List[SubmissionAnswerRequest]
-    time_taken_seconds: Optional[int] = None
+    campaign_token: str = Field(..., min_length=1, max_length=128)
+    email: Optional[EmailStr] = None
+    answers: List[SubmissionAnswerRequest] = Field(..., min_length=1, max_length=200)
+    time_taken_seconds: Optional[int] = Field(None, ge=0, le=86400)
 
 
 class SubmissionAnswerResponse(BaseSchema):
@@ -964,9 +1012,6 @@ class PaginationParams(BaseSchema):
 # Forward references resolution
 UserResponse.model_rebuild()
 QuestionGenerationResponse.model_rebuild()
-PuzzleConfigResponse.model_rebuild()
-PuzzleTemplateResponse.model_rebuild()
-WebImageSourceResponse.model_rebuild()
 
 
 # =============================================================================
@@ -1100,6 +1145,7 @@ class WebImageSourceResponse(WebImageSourceBase, IDMixin, TimestampMixin):
     expires_at: Optional[datetime] = None
 
 
-# =============================================================================
-# Pagination
-# =============================================================================
+# Forward references resolution for puzzle & image schemas
+PuzzleConfigResponse.model_rebuild()
+PuzzleTemplateResponse.model_rebuild()
+WebImageSourceResponse.model_rebuild()
