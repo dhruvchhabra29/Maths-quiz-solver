@@ -63,6 +63,7 @@ class AnswerType(str, Enum):
     EXPRESSION = "expression"
     TEXT = "text"
     CHOICE = "choice"
+    JSON = "json"
 
 
 class QuestionStatus(str, Enum):

@@ -53,9 +53,9 @@ class MathValidator:
                 depth -= 1
         if depth != 0:
             raise ValueError("Unbalanced parentheses")
-        # Reject invalid operator sequences (e.g., "++", "+*", "**")
+        # Reject invalid operator sequences (e.g., "++", "+*", "*/") but not "**" (power)
         import re
-        if re.search(r'[\+\-\*/\^]{2,}', expr_str):
+        if re.search(r'\+\+|--|\+\*|-\+|-\*|\*/|/\*', expr_str):
             raise ValueError("Invalid expression: consecutive operators")
         return parse_expr(expr_str, transformations=self.transformations)
 
@@ -180,6 +180,20 @@ class MathValidator:
                         answer_type=answer_type,
                         is_valid=False,
                         error="Text answer cannot be empty",
+                    )
+
+            elif answer_type == AnswerType.JSON:
+                # For JSON answers, validate it's parseable JSON
+                import json as json_module
+                try:
+                    json_module.loads(answer)
+                    return ParsedAnswer(value=answer, answer_type=answer_type, is_valid=True)
+                except json_module.JSONDecodeError:
+                    return ParsedAnswer(
+                        value=None,
+                        answer_type=answer_type,
+                        is_valid=False,
+                        error="Invalid JSON format",
                     )
 
             else:
@@ -367,6 +381,10 @@ class MathValidator:
         """Compare student answer with correct answer."""
         answer_type = AnswerType(answer_type) if isinstance(answer_type, str) else answer_type
 
+        # Choice answers: simple case-insensitive comparison, no validation needed
+        if answer_type == AnswerType.CHOICE:
+            return student_answer.strip().upper() == correct_answer.strip().upper()
+
         try:
             student_parsed = self._validate_answer(student_answer, answer_type, {}, "")
             correct_parsed = self._validate_answer(correct_answer, answer_type, {}, "")
@@ -385,10 +403,6 @@ class MathValidator:
                 correct_expr = correct_parsed.value
                 diff = simplify(student_expr - correct_expr)
                 return diff == 0
-
-            elif answer_type == AnswerType.CHOICE:
-                # Case-insensitive comparison for choice answers
-                return student_answer.strip().upper() == correct_answer.strip().upper()
 
             elif answer_type == AnswerType.TEXT:
                 # Case-insensitive comparison for text
