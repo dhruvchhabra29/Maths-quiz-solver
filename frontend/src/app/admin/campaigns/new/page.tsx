@@ -3,7 +3,17 @@ import Link from 'next/link';
 
 export default function CampaignWizard() {
   const [step, setStep] = useState(1);
-  const [form, setForm] = useState({
+  const [form, setForm] = useState<{
+    title: string;
+    theme: string;
+    themeContext: string;
+    categories: string[];
+    difficulty: number;
+    numQuestions: number;
+    marksPerQuestion: number;
+    questionTypes: string[];
+    instructions: string;
+  }>({
     title: '',
     theme: '',
     themeContext: '',
