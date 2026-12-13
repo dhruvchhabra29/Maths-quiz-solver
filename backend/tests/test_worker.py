@@ -36,19 +36,20 @@ class TestBackgroundWorker:
     async def test_start_and_stop(self, worker):
         """Test worker start and graceful stop."""
         worker.running = True
-        
+
         # Mock process_jobs to do nothing and set running to False
         original_process = worker.process_jobs
-        
+
         async def mock_process():
             worker.running = False
-        
+
         worker.process_jobs = mock_process
-        
-        # Run for a short time
-        task = asyncio.create_task(worker.start())
-        await asyncio.sleep(0.1)
-        
+
+        # Mock sleep to avoid 5-second delay
+        with patch('asyncio.sleep', new_callable=AsyncMock):
+            task = asyncio.create_task(worker.start())
+            await asyncio.sleep(0.1)
+
         assert worker.running is False
         await task
 
@@ -209,10 +210,11 @@ class TestWorkerIntegration:
         
         # Set shutdown event
         shutdown_event.set()
-        
+
         await worker.start()
-        
+
         assert worker.running is False
+        shutdown_event.clear()
 
 
 if __name__ == "__main__":
