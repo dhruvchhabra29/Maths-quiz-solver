@@ -83,18 +83,16 @@ def decrypt(ciphertext_b64: str) -> str:
     if fernet is None:
         raise ValueError("ENCRYPTION_KEY is not configured; cannot decrypt secrets")
 
-    # Validate base64 encoding before attempting decryption
-    try:
-        # Add padding if needed (base64url may omit padding)
-        padded = ciphertext_b64 + '=' * (4 - len(ciphertext_b64) % 4) if len(ciphertext_b64) % 4 else ciphertext_b64
-        base64.urlsafe_b64decode(padded.encode("ascii"))
-    except Exception:
-        raise ValueError("Invalid ciphertext encoding") from None
-
     try:
         plaintext = fernet.decrypt(ciphertext_b64.encode("ascii"))
         return plaintext.decode("utf-8")
     except InvalidToken as exc:
+        # Distinguish between invalid base64 encoding and valid base64
+        # with invalid HMAC (tampered ciphertext)
+        try:
+            base64.urlsafe_b64decode(ciphertext_b64.encode("ascii") + b"==")
+        except Exception:
+            raise ValueError("Invalid ciphertext encoding") from None
         raise ValueError(
             "Authentication failed: ciphertext may have been tampered with"
         ) from exc
