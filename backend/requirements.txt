@@ -16,7 +16,7 @@ psycopg2-binary==2.9.9
 python-jose[cryptography]==3.3.0
 cryptography==43.0.1
 passlib[argon2]==1.7.4
-python-multipart==0.0.6
+python-multipart==0.0.9
 bcrypt==4.1.2
 
 # AI Providers

@@ -124,7 +124,7 @@ jobs:
           node-version: "20"
 
       - name: Install frontend dependencies
-        run: npm ci
+        run: npm install
 
       - name: Frontend lint
         run: npm run lint
