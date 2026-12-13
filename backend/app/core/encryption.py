@@ -85,7 +85,9 @@ def decrypt(ciphertext_b64: str) -> str:
 
     # Validate base64 encoding before attempting decryption
     try:
-        decoded = base64.urlsafe_b64decode(ciphertext_b64.encode("ascii"))
+        # Add padding if needed (base64url may omit padding)
+        padded = ciphertext_b64 + '=' * (4 - len(ciphertext_b64) % 4) if len(ciphertext_b64) % 4 else ciphertext_b64
+        decoded = base64.urlsafe_b64decode(padded.encode("ascii"))
     except Exception:
         raise ValueError("Invalid ciphertext encoding") from None
 

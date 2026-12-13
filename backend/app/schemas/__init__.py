@@ -481,7 +481,7 @@ class ValidationResult(BaseSchema):
     is_valid: bool
     errors: List[str] = Field(default_factory=list)
     warnings: List[str] = Field(default_factory=list)
-    validated_answer: Optional[str] = None
+    validated_answer: Optional[Any] = None
     validated_steps: List[str] = Field(default_factory=list)
 
 
