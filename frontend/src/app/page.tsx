@@ -176,7 +176,7 @@ export default function LandingPage() {
             href="/admin/login"
             className="bg-canvas text-gold px-10 py-4 font-display font-bold text-xl rounded-lg hover:bg-navy transition-colors"
           >
-            Get Started — It's Free
+            Get Started — It&rsquo;s Free
           </Link>
         </div>
       </section>

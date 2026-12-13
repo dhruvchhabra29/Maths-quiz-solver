@@ -55,7 +55,7 @@ export default function Analytics() {
           <h2 className="font-display font-bold text-chalk mb-6">Question Analysis</h2>
           <div className="bg-gold text-canvas rounded-lg p-6">
             <h3 className="font-display text-lg font-bold mb-2">
-              Question 3: "Rama's chariot travels at 60 km/h..."
+              Question 3: &quot;Rama&rsquo;s chariot travels at 60 km/h...&quot;
             </h3>
             <p className="text-sm mb-4">
               68% of students got this wrong. The common error was multiplying

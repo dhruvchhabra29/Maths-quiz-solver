@@ -53,7 +53,7 @@ export default function CampaignWizard() {
 
   const renderStep1 = () => (
     <div className="space-y-8">
-      <h2 className="font-display text-2xl font-bold text-chalk">1. Spark — What's the story?</h2>
+      <h2 className="font-display text-2xl font-bold text-chalk">1. Spark — What&rsquo;s the story?</h2>
       <p className="text-chalk/70 max-w-md">
         Pick a theme that will wrap your math questions in an engaging narrative.
       </p>
@@ -144,7 +144,7 @@ export default function CampaignWizard() {
           <span className="text-green-700 font-medium">AI generating questions...</span>
         </div>
         <div className="text-chalk/60 text-sm italic">
-          "Rama's chariot travels at 60 km/h. How far will it travel in 5 hours?"
+          &#34;Rama&rsquo;s chariot travels at 60 km/h. How far will it travel in 5 hours?&#34;
         </div>
         <div className="mt-4 flex items-center gap-2">
           <span className="w-1 h-1 bg-green-500 rounded-full" />
@@ -178,7 +178,7 @@ export default function CampaignWizard() {
       <div className="bg-parchment/20 border border-gold/20 rounded-xl p-6">
         <div className="flex justify-between items-start mb-4">
           <div>
-            <div className="text-chalk font-medium">Q1: Rama's chariot travels at 60 km/h.</div>
+            <div className="text-chalk font-medium">Q1: Rama&rsquo;s chariot travels at 60 km/h.</div>
             <div className="text-chalk/60 text-xs">Answer: 300 km | Marks: 5 | Difficulty: 4/10</div>
           </div>
           <div className="flex gap-2">
