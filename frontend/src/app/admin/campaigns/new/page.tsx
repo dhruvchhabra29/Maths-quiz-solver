@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import Link from 'next/link';
 
+"use client";
+
 export default function CampaignWizard() {
   const [step, setStep] = useState(1);
   const [form, setForm] = useState<{

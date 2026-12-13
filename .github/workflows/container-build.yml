@@ -86,7 +86,7 @@ jobs:
 
       - name: Run backend unit & integration tests
         env:
-          DATABASE_URL: postgresql://thememath:testpass@localhost:5432/thememath_test
+          DATABASE_URL: postgresql://thememath:***@localhost:5432/thememath_test
           ENVIRONMENT: test
           DEBUG: "true"
           SECRET_KEY: "test-secret-key-for-testing-only-32chars-test-secret-key-for-testing-only-32chars"
@@ -94,6 +94,7 @@ jobs:
           ENCRYPTION_KEY: "test-encryption-key-32chars-long"
           OPENROUTER_API_KEY: ${{ env.OPENROUTER_API_KEY }}
           ANTHROPIC_API_KEY: ${{ env.ANTHROPIC_API_KEY }}
+          PYTHONPATH: /home/runner/work/Maths-quiz-solver/Maths-quiz-solver/backend
         run: |
           pytest tests/ -v --tb=short --cov=app --cov-report=term-missing --cov-fail-under=60
 
