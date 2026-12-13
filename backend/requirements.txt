@@ -64,4 +64,4 @@ faker==24.10.0
 # Type Checking
 mypy==1.10.0
 types-requests==2.31.0
-types-python-dateutil==2.9.0
+types-python-dateutil==2.9.0.20261116
