@@ -49,6 +49,11 @@ module.exports = {
           DEFAULT: "hsl(var(--card))",
           foreground: "hsl(var(--card-foreground))",
         },
+        gold: "rgb(200 169 81)",
+        navy: "rgb(6 8 14)",
+        chalk: "rgb(248 246 240)",
+        canvas: "rgb(11 14 26)",
+        slate: "rgb(139 138 136)",
       },
       borderRadius: {
         lg: "var(--radius)",

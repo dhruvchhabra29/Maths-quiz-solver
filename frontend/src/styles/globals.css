@@ -132,7 +132,7 @@
     @apply bg-parchment border border-gold/30 rounded-xl p-6 hover:shadow-lg transition-all;
   }
   .btn-primary {
-    @apply bg-gold text-canvas px-6 py-3 rounded-lg font-medium hover:bg-gold/90 transition-colors;
+    @apply bg-gold text-canvas px-6 py-3 rounded-lg font-medium hover:bg-gold transition-colors;
   }
   .btn-secondary {
     @apply bg-canvas text-chalk px-6 py-3 rounded-lg font-medium hover:bg-navy transition-colors;
