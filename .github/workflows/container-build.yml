@@ -94,9 +94,8 @@ jobs:
           ENCRYPTION_KEY: "test-encryption-key-32chars-long"
           OPENROUTER_API_KEY: ${{ env.OPENROUTER_API_KEY }}
           ANTHROPIC_API_KEY: ${{ env.ANTHROPIC_API_KEY }}
-          PYTHONPATH: /home/runner/work/Maths-quiz-solver/Maths-quiz-solver/backend
         run: |
-          pytest tests/ -v --tb=short --cov=app --cov-report=term-missing --cov-fail-under=60
+          PYTHONPATH=. pytest tests/ -v --tb=short --cov=app --cov-report=term-missing --cov-fail-under=60
 
       - name: Upload coverage
         uses: codecov/codecov-action@v4
