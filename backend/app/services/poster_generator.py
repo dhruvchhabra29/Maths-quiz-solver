@@ -122,17 +122,19 @@ class PosterGenerator:
             puzzle_preview_data = poster.puzzle_preview_data
 
         # Escape all user-controlled content for LaTeX
+        from app.core.config import get_settings as _get_settings
+        _settings = _get_settings()
         safe_description = self._escape_latex(campaign.description or "")
         safe_instructions = self._escape_latex(campaign.instructions or "")
-        safe_footer = self._escape_latex(poster.footer_text or f"Organized by {settings.INSTITUTION_NAME}")
+        safe_footer = self._escape_latex(poster.footer_text or f"Organized by {_settings.INSTITUTION_NAME}")
 
         context = {
             "poster": poster,
             "campaign": campaign,
             "questions": formatted_questions,
             "qr_code_path": qr_code_path,
-            "institution_name": settings.INSTITUTION_NAME,
-            "institution_logo": settings.INSTITUTION_LOGO_URL,
+            "institution_name": _settings.INSTITUTION_NAME,
+            "institution_logo": _settings.INSTITUTION_LOGO_URL,
             "color_palette": poster.color_palette or self._get_default_palette(),
             "typography": poster.typography or self._get_default_typography(),
             "footer_text": safe_footer,
@@ -264,9 +266,12 @@ class PosterGenerator:
             "^": r"\textasciicircum{}",
             "\\": r"\textbackslash{}",
         }
-        for char, replacement in replacements.items():
-            text = text.replace(char, replacement)
-        return text
+        # Process character by character to avoid double-escaping
+        # (e.g., replacing \ after & would turn \& into \textbackslash{}&)
+        result = []
+        for char in text:
+            result.append(replacements.get(char, char))
+        return "".join(result)
 
     def _generate_puzzle_preview_latex(self, question: Question) -> str:
         """Generate LaTeX preview for puzzle on poster."""
@@ -403,9 +408,9 @@ class PosterGenerator:
 \usepackage{multicol}
 \usepackage{qrcode}
 
-\definecolor{primary}{HTML}{{{ color_palette.primary[1:] }}}
-\definecolor{secondary}{HTML}{{{ color_palette.secondary[1:] }}}
-\definecolor{accent}{HTML}{{{ color_palette.accent[1:] }}}
+\definecolor{primary}{HTML}{{ color_palette.primary[1:] }}
+\definecolor{secondary}{HTML}{{ color_palette.secondary[1:] }}
+\definecolor{accent}{HTML}{{ color_palette.accent[1:] }}
 
 \geometry{margin=2cm}
 \pagestyle{empty}
@@ -479,9 +484,9 @@ class PosterGenerator:
 \usepackage{multicol}
 \usepackage{qrcode}
 
-\definecolor{primary}{HTML}{{{ color_palette.primary[1:] }}}
-\definecolor{secondary}{HTML}{{{ color_palette.secondary[1:] }}}
-\definecolor{accent}{HTML}{{{ color_palette.accent[1:] }}}
+\definecolor{primary}{HTML}{{ color_palette.primary[1:] }}
+\definecolor{secondary}{HTML}{{ color_palette.secondary[1:] }}
+\definecolor{accent}{HTML}{{ color_palette.accent[1:] }}
 
 \geometry{margin=2cm}
 \pagestyle{empty}

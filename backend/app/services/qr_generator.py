@@ -53,6 +53,7 @@ class QRCodeGenerator:
         qr.make(fit=True)
 
         img = qr.make_image(fill_color=fill_color, back_color=back_color)
+        img = img.convert("RGB")  # Ensure RGB mode for consistency
         img = img.resize((size, size), Image.Resampling.LANCZOS)
 
         return img
@@ -104,6 +105,8 @@ class QRCodeGenerator:
         campaign_id: str,
     ) -> Dict[str, str]:
         """Generate QR code for a campaign in multiple formats."""
+        from app.core.config import get_settings
+        settings = get_settings()
         qr_url = f"{settings.QR_CODE_BASE_URL}/{campaign_token}"
 
         # Generate filenames

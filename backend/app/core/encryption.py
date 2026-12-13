@@ -83,8 +83,14 @@ def decrypt(ciphertext_b64: str) -> str:
     if fernet is None:
         raise ValueError("ENCRYPTION_KEY is not configured; cannot decrypt secrets")
 
+    # Validate base64 encoding before attempting decryption
     try:
-        plaintext = fernet.decrypt(ciphertext_b64.encode("ascii"))
+        decoded = base64.urlsafe_b64decode(ciphertext_b64.encode("ascii"))
+    except Exception:
+        raise ValueError("Invalid ciphertext encoding") from None
+
+    try:
+        plaintext = fernet.decrypt(decoded)
         return plaintext.decode("utf-8")
     except InvalidToken as exc:
         raise ValueError(

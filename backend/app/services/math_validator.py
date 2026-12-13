@@ -53,6 +53,10 @@ class MathValidator:
                 depth -= 1
         if depth != 0:
             raise ValueError("Unbalanced parentheses")
+        # Reject invalid operator sequences (e.g., "++", "+*", "**")
+        import re
+        if re.search(r'[\+\-\*/\^]{2,}', expr_str):
+            raise ValueError("Invalid expression: consecutive operators")
         return parse_expr(expr_str, transformations=self.transformations)
 
     def validate_question(self, question: Dict[str, Any]) -> ValidationResult:
@@ -233,22 +237,38 @@ class MathValidator:
             expressions = re.findall(r'[\d\.\s\+\-\*/\(\)]+', last_step)
             for expr_str in expressions:
                 expr_str = expr_str.strip()
-                if expr_str and any(op in expr_str for op in ['+', '-', '*', '/']):
+                if not expr_str:
+                    continue
+                # Check if it's a standalone number (no operators)
+                if not any(op in expr_str for op in ['+', '-', '*', '/']):
                     try:
-                        # Safely evaluate
-                        expr = self._safe_parse_expr(expr_str)
-                        result = expr.evalf()
+                        standalone_val = float(expr_str)
                         expected = self._parse_answer_value(correct_answer, answer_type)
-                        if expected is not None:
-                            if abs(float(result) - float(expected)) > 0.01:
-                                return ParsedAnswer(
-                                    value=None,
-                                    answer_type=answer_type,
-                                    is_valid=False,
-                                    error=f"Solution step result {result} doesn't match answer {correct_answer}",
-                                )
-                    except Exception:
+                        if expected is not None and abs(standalone_val - float(expected)) > 0.01:
+                            return ParsedAnswer(
+                                value=None,
+                                answer_type=answer_type,
+                                is_valid=False,
+                                error=f"Solution step result {standalone_val} doesn't match answer {correct_answer}",
+                            )
+                    except (ValueError, TypeError):
                         pass
+                    continue
+                # Has operators, evaluate it
+                try:
+                    expr = self._safe_parse_expr(expr_str)
+                    result = expr.evalf()
+                    expected = self._parse_answer_value(correct_answer, answer_type)
+                    if expected is not None:
+                        if abs(float(result) - float(expected)) > 0.01:
+                            return ParsedAnswer(
+                                value=None,
+                                answer_type=answer_type,
+                                is_valid=False,
+                                error=f"Solution step result {result} doesn't match answer {correct_answer}",
+                            )
+                except Exception:
+                    pass
 
         return ParsedAnswer(value=True, answer_type=AnswerType.TEXT, is_valid=True)
 
@@ -357,7 +377,7 @@ class MathValidator:
             if answer_type in [AnswerType.INTEGER, AnswerType.DECIMAL, AnswerType.FRACTION]:
                 student_val = float(student_parsed.value)
                 correct_val = float(correct_parsed.value)
-                return abs(student_val - correct_val) <= tolerance
+                return abs(student_val - correct_val) < tolerance
 
             elif answer_type == AnswerType.EXPRESSION:
                 # Symbolic comparison
@@ -367,7 +387,8 @@ class MathValidator:
                 return diff == 0
 
             elif answer_type == AnswerType.CHOICE:
-                return student_parsed.value.upper() == correct_parsed.value.upper()
+                # Case-insensitive comparison for choice answers
+                return student_answer.strip().upper() == correct_answer.strip().upper()
 
             elif answer_type == AnswerType.TEXT:
                 # Case-insensitive comparison for text
