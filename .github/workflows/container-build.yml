@@ -95,7 +95,7 @@ jobs:
           OPENROUTER_API_KEY: ${{ env.OPENROUTER_API_KEY }}
           ANTHROPIC_API_KEY: ${{ env.ANTHROPIC_API_KEY }}
         run: |
-          timeout 120 PYTHONPATH=. pytest tests/ -v --tb=short --cov=app --cov-report=term-missing --cov-fail-under=60 --timeout=60
+          env PYTHONPATH=. timeout 120 pytest tests/ -v --tb=short --cov=app --cov-report=term-missing --cov-fail-under=60 --timeout=60
 
       - name: Upload coverage
         uses: codecov/codecov-action@v4
