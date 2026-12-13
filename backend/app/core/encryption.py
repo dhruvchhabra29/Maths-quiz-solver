@@ -89,9 +89,8 @@ def decrypt(ciphertext_b64: str) -> str:
     except InvalidToken as exc:
         # Distinguish between invalid base64 encoding and valid base64
         # with invalid HMAC (tampered ciphertext)
-        try:
-            base64.urlsafe_b64decode(ciphertext_b64.encode("ascii") + b"==")
-        except Exception:
+        import re
+        if not re.match(r'^[A-Za-z0-9\-_]+={0,2}$', ciphertext_b64):
             raise ValueError("Invalid ciphertext encoding") from None
         raise ValueError(
             "Authentication failed: ciphertext may have been tampered with"
