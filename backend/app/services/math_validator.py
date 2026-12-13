@@ -30,8 +30,30 @@ class ParsedAnswer:
 class MathValidator:
     """Validates mathematical questions and answers deterministically."""
 
+    MAX_EXPRESSION_LENGTH = 500
+    MAX_EXPRESSION_DEPTH = 20
+
     def __init__(self):
         self.transformations = standard_transformations + (implicit_multiplication_application,)
+
+    def _safe_parse_expr(self, expr_str: str):
+        """Safely parse a mathematical expression with limits to prevent DoS."""
+        if not expr_str or len(expr_str) > self.MAX_EXPRESSION_LENGTH:
+            raise ValueError(f"Expression too long (max {self.MAX_EXPRESSION_LENGTH} chars)")
+        # Check for deeply nested parentheses
+        depth = 0
+        max_depth = 0
+        for ch in expr_str:
+            if ch == '(':
+                depth += 1
+                max_depth = max(max_depth, depth)
+                if max_depth > self.MAX_EXPRESSION_DEPTH:
+                    raise ValueError(f"Expression nesting too deep (max {self.MAX_EXPRESSION_DEPTH})")
+            elif ch == ')':
+                depth -= 1
+        if depth != 0:
+            raise ValueError("Unbalanced parentheses")
+        return parse_expr(expr_str, transformations=self.transformations)
 
     def validate_question(self, question: Dict[str, Any]) -> ValidationResult:
         """Validate a complete question."""
@@ -125,7 +147,7 @@ class MathValidator:
 
             elif answer_type == AnswerType.EXPRESSION:
                 # Parse algebraic expression
-                expr = parse_expr(answer, transformations=self.transformations)
+                expr = self._safe_parse_expr(answer)
                 # Check for undefined symbols
                 free_symbols = expr.free_symbols
                 return ParsedAnswer(value=expr, answer_type=answer_type, is_valid=True)
@@ -214,7 +236,7 @@ class MathValidator:
                 if expr_str and any(op in expr_str for op in ['+', '-', '*', '/']):
                     try:
                         # Safely evaluate
-                        expr = parse_expr(expr_str, transformations=self.transformations)
+                        expr = self._safe_parse_expr(expr_str)
                         result = expr.evalf()
                         expected = self._parse_answer_value(correct_answer, answer_type)
                         if expected is not None:
@@ -360,7 +382,7 @@ class MathValidator:
     def evaluate_expression(self, expression: str) -> Optional[float]:
         """Safely evaluate a mathematical expression."""
         try:
-            expr = parse_expr(expression, transformations=self.transformations)
+            expr = self._safe_parse_expr(expression)
             result = expr.evalf()
             return float(result)
         except Exception:

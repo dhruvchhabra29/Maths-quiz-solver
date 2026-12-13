@@ -8,6 +8,7 @@ from sqlalchemy import select
 from uuid import UUID
 
 from app.core.database import get_db
+from app.core.encryption import encrypt, decrypt, is_configured
 from app.core.permissions import CurrentUser, Permission, get_current_user, require_permission
 from app.models import SystemSetting, User, UserRole
 from app.schemas import (
@@ -18,6 +19,54 @@ from app.schemas import (
 )
 
 router = APIRouter()
+
+# Settings whose values are sensitive and must be encrypted at rest.
+_SENSITIVE_SETTING_KEYS = {
+    "openrouter_api_key",
+    "anthropic_api_key",
+    "smtp_password",
+}
+
+
+async def _read_setting_async(db: AsyncSession, key: str) -> Optional[str]:
+    """Read and decrypt a system setting value."""
+    result = await db.execute(select(SystemSetting).where(SystemSetting.key == key))
+    setting = result.scalar_one_or_none()
+    if not setting:
+        return None
+    value = setting.value
+    if key in _SENSITIVE_SETTING_KEYS and value:
+        if not is_configured():
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="ENCRYPTION_KEY is not configured; cannot read sensitive settings",
+            )
+        try:
+            return decrypt(value)
+        except ValueError:
+            return value
+    return value
+
+
+async def _write_setting_async(db: AsyncSession, key: str, value: str) -> None:
+    """Write a system setting, encrypting sensitive values at rest."""
+    if key in _SENSITIVE_SETTING_KEYS:
+        if not is_configured():
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="ENCRYPTION_KEY is not configured; cannot store sensitive settings",
+            )
+        value = encrypt(value)
+
+    result = await db.execute(select(SystemSetting).where(SystemSetting.key == key))
+    setting = result.scalar_one_or_none()
+
+    if setting:
+        setting.value = value
+        setting.updated_at = func.now()
+    else:
+        setting = SystemSetting(key=key, value=value, value_type="string")
+        db.add(setting)
 
 
 @router.get("", response_model=list[SystemSettingResponse], summary="List system settings")
@@ -40,7 +89,27 @@ async def list_settings(
     result = await db.execute(query)
     settings = result.scalars().all()
 
-    return [SystemSettingResponse.model_validate(s) for s in settings]
+    response = []
+    for s in settings:
+        value = s.value
+        if s.key in _SENSITIVE_SETTING_KEYS and value:
+            if is_configured():
+                try:
+                    value = decrypt(value)
+                except ValueError:
+                    pass
+        response.append(SystemSettingResponse(
+            id=s.id,
+            key=s.key,
+            value=value,
+            value_type=s.value_type,
+            description=s.description,
+            is_public=s.is_public,
+            category=s.category,
+            updated_by=s.updated_by,
+            updated_at=s.updated_at,
+        ))
+    return response
 
 
 @router.get("/{key}", response_model=SystemSettingResponse, summary="Get system setting")
@@ -56,7 +125,25 @@ async def get_setting(
     if not setting:
         raise HTTPException(status_code=404, detail="Setting not found")
 
-    return SystemSettingResponse.model_validate(setting)
+    value = setting.value
+    if setting.key in _SENSITIVE_SETTING_KEYS and value:
+        if is_configured():
+            try:
+                value = decrypt(value)
+            except ValueError:
+                pass
+
+    return SystemSettingResponse(
+        id=setting.id,
+        key=setting.key,
+        value=value,
+        value_type=setting.value_type,
+        description=setting.description,
+        is_public=setting.is_public,
+        category=setting.category,
+        updated_by=setting.updated_by,
+        updated_at=setting.updated_at,
+    )
 
 
 @router.patch("/{key}", response_model=SystemSettingResponse, summary="Update system setting")

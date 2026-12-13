@@ -22,10 +22,26 @@ class Settings(BaseSettings):
     # =========================================================================
     APP_NAME: str = "ThemeMath"
     APP_VERSION: str = "2.0.0"
-    ENVIRONMENT: str = "development"
-    DEBUG: bool = True
-    SECRET_KEY: str = Field(..., min_length=32)
+    ENVIRONMENT: str = "production"
+    DEBUG: bool = False
+    SECRET_KEY: str = Field(..., min_length=64)
     API_V1_PREFIX: str = "/api/v1"
+
+    @field_validator("SECRET_KEY")
+    @classmethod
+    def validate_secret_key_not_default(cls, v: str) -> str:
+        default_values = [
+            "your-super-secret-key-change-in-production-min-32-chars",
+            "change-me",
+            "secret",
+            "default",
+        ]
+        if v in default_values or len(set(v)) < 8:
+            raise ValueError(
+                "SECRET_KEY must not be a default or weak value. "
+                "Generate a strong random key (64+ characters)."
+            )
+        return v
 
     # =========================================================================
     # DATABASE SETTINGS
@@ -93,12 +109,19 @@ class Settings(BaseSettings):
     PASSWORD_HASH_PARALLELISM: int = 4
 
     SESSION_COOKIE_NAME: str = "thememath_session"
-    SESSION_COOKIE_SECURE: bool = False
+    SESSION_COOKIE_SECURE: bool = True
     SESSION_COOKIE_HTTPONLY: bool = True
     SESSION_COOKIE_SAMESITE: str = "lax"
     SESSION_EXPIRE_MINUTES: int = 60
 
-    CSRF_SECRET_KEY: str = ""
+    CSRF_SECRET_KEY: str = Field(..., min_length=32)
+
+    @field_validator("CSRF_SECRET_KEY")
+    @classmethod
+    def validate_csrf_key_not_empty(cls, v: str) -> str:
+        if not v or v in ("", "your-csrf-secret-key-change-in-production"):
+            raise ValueError("CSRF_SECRET_KEY must be set to a strong random value")
+        return v
 
     RATE_LIMIT_ENABLED: bool = True
     RATE_LIMIT_REQUESTS: int = 100
@@ -156,6 +179,21 @@ class Settings(BaseSettings):
     # =========================================================================
     HEALTH_CHECK_ENABLED: bool = True
     METRICS_ENABLED: bool = False
+
+    # =========================================================================
+    # ENCRYPTION SETTINGS (field-level encryption for secrets at rest)
+    # =========================================================================
+    # Set via environment variable ENCRYPTION_KEY (32+ random chars).
+    # Used to encrypt AI API keys, SMTP passwords, and other sensitive
+    # fields before storing them in the database.
+    ENCRYPTION_KEY: str = ""
+
+    @field_validator("ENCRYPTION_KEY")
+    @classmethod
+    def validate_encryption_key(cls, v: str) -> str:
+        if v and len(set(v)) < 8:
+            raise ValueError("ENCRYPTION_KEY must be a strong random value if set")
+        return v
 
     @property
     def cors_origins_list(self) -> List[str]:

@@ -277,3 +277,46 @@ For issues:
 2. Run health check: `./deployment/healthcheck.sh`
 3. Review this guide
 4. Open GitHub issue: https://github.com/dhruvchhabra29/Maths-quiz-solver/issues
+
+## NST Cluster Single-Container Deployment
+
+ThemeMath can also be deployed as a single self-contained container on the NST Cluster
+(https://cluster.airis.org.in). See:
+
+- `deployment/NST_CLUSTER_DEPLOYMENT.md` — Complete field-by-field form configuration, environment variable template, and security hardening details
+- `deployment/DEPLOYMENT_HANDOFF.md` — Final deployment handoff: exact form values, secret generation, hostname configuration procedure
+
+### NST Cluster Form Values
+
+| Field | Value |
+|-------|-------|
+| Application type | An app that keeps running |
+| Name | thememath |
+| Container image | ghcr.io/dhruvchhabra29/thememath:latest |
+| CPU cores | 2 |
+| Memory (MiB) | 4096 |
+| Application listening port | 8080 |
+| GPU allocation | 0 |
+| Start command | (empty) |
+| Attach saved folder at /data | Enabled |
+
+### Required Environment Variables
+
+| Variable | Required | Description |
+|----------|----------|-------------|
+| SECRET_KEY | Yes | 64+ character random string |
+| CSRF_SECRET_KEY | Yes | 32+ character random string |
+| PUBLIC_BASE_URL | Yes | https://your-cluster-hostname |
+| ADMIN_EMAIL | Yes | Initial super admin email |
+| ADMIN_PASSWORD | Yes | Initial super admin password |
+| OPENROUTER_API_KEY | Recommended | OpenRouter API key for AI generation |
+| ANTHROPIC_API_KEY | Optional | Anthropic Claude API key (fallback) |
+| SMTP_HOST | Recommended | SMTP server for OTP emails |
+| SMTP_PORT | Recommended | SMTP port (default 587) |
+| SMTP_USERNAME | Recommended | SMTP username |
+| SMTP_PASSWORD | Recommended | SMTP password |
+| EMAIL_FROM | Recommended | Sender email address |
+| ALLOWED_EMAIL_DOMAINS | Recommended | Comma-separated allowed domains |
+| DATABASE_URL | Optional | External PostgreSQL (standalone mode if empty) |
+
+Data persists under `/data/thememath/` across container restarts and image upgrades.

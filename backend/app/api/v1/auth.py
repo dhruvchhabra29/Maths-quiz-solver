@@ -1,7 +1,7 @@
 """
 ThemeMath Backend - Authentication API Routes
 """
-from datetime import timedelta
+from datetime import timedelta, timezone, datetime
 from fastapi import APIRouter, Depends, HTTPException, status, Response, Request
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -17,6 +17,7 @@ from app.core.security import (
     create_refresh_token,
     decode_token,
     verify_token,
+    revoke_token,
 )
 from app.core.permissions import CurrentUser, Role, get_current_user
 from app.models import User, UserRole
@@ -41,14 +42,35 @@ settings = get_settings()
 async def login(
     response: Response,
     credentials: LoginRequest,
+    http_request: Request,
     db: AsyncSession = Depends(get_db),
 ):
     """Authenticate user and return access/refresh tokens."""
+    client_ip = http_request.client.host if http_request.client else "unknown"
+
     # Find user by email
     result = await db.execute(select(User).where(User.email == credentials.email))
     user = result.scalar_one_or_none()
 
-    if not user or not verify_password(credentials.password, user.hashed_password):
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid email or password",
+        )
+
+    # Check account lockout
+    if user.locked_until and user.locked_until > datetime.now(timezone.utc):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Account is locked until {user.locked_until.isoformat()}",
+        )
+
+    if not verify_password(credentials.password, user.hashed_password):
+        # Increment failed login attempts
+        user.failed_login_attempts += 1
+        if user.failed_login_attempts >= 5:
+            user.locked_until = datetime.now(timezone.utc) + timedelta(minutes=15)
+        await db.commit()
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password",
@@ -59,6 +81,11 @@ async def login(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Account is deactivated",
         )
+
+    # Reset failed login attempts on successful login
+    user.failed_login_attempts = 0
+    user.last_login_at = datetime.now(timezone.utc)
+    await db.commit()
 
     # Create tokens
     access_token = create_access_token(
@@ -123,8 +150,16 @@ async def refresh_token(request: RefreshTokenRequest):
 
 
 @router.post("/logout", summary="User logout")
-async def logout(response: Response):
-    """Logout user by clearing cookies."""
+async def logout(
+    response: Response,
+    http_request: Request,
+):
+    """Logout user by clearing cookies and revoking the token."""
+    # Revoke the current access token if available
+    token = http_request.cookies.get(settings.SESSION_COOKIE_NAME)
+    if token:
+        revoke_token(token)
+
     response.delete_cookie(key=settings.SESSION_COOKIE_NAME)
     return {"message": "Logged out successfully"}
 

@@ -1,7 +1,7 @@
 """
 ThemeMath Backend - Campaigns API Routes
 """
-from typing import Optional
+from typing import Optional, List
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
@@ -9,13 +9,15 @@ from uuid import UUID
 
 from app.core.database import get_db
 from app.core.permissions import CurrentUser, Permission, get_current_user, require_permission
-from app.models import Campaign, CampaignStatus, Question, QuestionStatus
+from app.models import Campaign, CampaignStatus, Question, QuestionStatus, CampaignVersion, Poster, QRToken
 from app.schemas import (
     CampaignCreate,
     CampaignUpdate,
     CampaignResponse,
     CampaignListResponse,
     CampaignStats,
+    CampaignVersionResponse,
+    CampaignVersionDetail,
     PaginationParams,
 )
 
@@ -235,7 +237,7 @@ async def publish_campaign(
     current_user: CurrentUser = Depends(require_permission(Permission.PUBLISH_CAMPAIGN)),
     db: AsyncSession = Depends(get_db),
 ):
-    """Publish a campaign."""
+    """Publish a campaign and create an immutable version snapshot."""
     result = await db.execute(select(Campaign).where(Campaign.id == campaign_id))
     campaign = result.scalar_one_or_none()
 
@@ -262,8 +264,114 @@ async def publish_campaign(
             detail="Cannot publish campaign without approved questions",
         )
 
+    # Get next version number
+    latest_version = await db.scalar(
+        select(func.max(CampaignVersion.version_number)).where(CampaignVersion.campaign_id == campaign_id)
+    ) or 0
+    next_version = latest_version + 1
+
+    # Build questions snapshot
+    questions_result = await db.execute(
+        select(Question)
+        .where(Question.campaign_id == campaign_id, Question.status == QuestionStatus.APPROVED)
+        .order_by(Question.question_number)
+    )
+    questions = questions_result.scalars().all()
+
+    questions_snapshot = []
+    for q in questions:
+        questions_snapshot.append({
+            "id": str(q.id),
+            "question_number": q.question_number,
+            "category": q.category,
+            "difficulty": q.difficulty,
+            "question_type": q.question_type.value,
+            "question_text": q.question_text,
+            "question_data": q.question_data,
+            "correct_answer": q.correct_answer,
+            "answer_type": q.answer_type.value,
+            "solution_steps": q.solution_steps,
+            "explanation": q.explanation,
+            "marks": q.marks,
+            "puzzle_category": q.puzzle_category.value if q.puzzle_category else None,
+            "puzzle_difficulty": q.puzzle_difficulty.value if q.puzzle_difficulty else None,
+            "puzzle_state": q.puzzle_state,
+            "puzzle_solution": q.puzzle_solution,
+        })
+
+    # Build posters snapshot
+    posters_result = await db.execute(select(Poster).where(Poster.campaign_id == campaign_id))
+    posters = posters_result.scalars().all()
+
+    posters_snapshot = []
+    for p in posters:
+        posters_snapshot.append({
+            "id": str(p.id),
+            "title": p.title,
+            "mode": p.mode.value,
+            "template_id": str(p.template_id) if p.template_id else None,
+            "color_palette": p.color_palette,
+            "typography": p.typography,
+            "background": p.background,
+            "decorative_elements": p.decorative_elements,
+            "illustration_style": p.illustration_style,
+            "question_arrangement": p.question_arrangement,
+            "qr_placement": p.qr_placement,
+            "institutional_branding": p.institutional_branding,
+            "footer_text": p.footer_text,
+            "print_size": p.print_size.value,
+            "custom_width_mm": p.custom_width_mm,
+            "custom_height_mm": p.custom_height_mm,
+            "latex_source": p.latex_source,
+            "pdf_path": p.pdf_path,
+            "png_path": p.png_path,
+        })
+
+    # Get QR token snapshot
+    qr_token_snapshot = None
+    if campaign.qr_token:
+        qr_token_snapshot = campaign.qr_token.token
+
+    # Create CampaignVersion snapshot
+    version = CampaignVersion(
+        campaign_id=campaign_id,
+        version_number=next_version,
+        title=campaign.title,
+        description=campaign.description,
+        theme=campaign.theme,
+        theme_context=campaign.theme_context,
+        mathematics_categories=campaign.mathematics_categories,
+        target_grade=campaign.target_grade,
+        language=campaign.language,
+        number_of_questions=campaign.number_of_questions,
+        difficulty_level=campaign.difficulty_level,
+        mixed_difficulty=campaign.mixed_difficulty,
+        duration_minutes=campaign.duration_minutes,
+        submission_deadline=campaign.submission_deadline,
+        marks_per_question=campaign.marks_per_question,
+        instructions=campaign.instructions,
+        min_marks=campaign.min_marks,
+        max_marks=campaign.max_marks,
+        question_types=campaign.question_types,
+        negative_marking=campaign.negative_marking,
+        calculator_allowed=campaign.calculator_allowed,
+        hints_enabled=campaign.hints_enabled,
+        explanations_enabled=campaign.explanations_enabled,
+        random_question_order=campaign.random_question_order,
+        random_answer_order=campaign.random_answer_order,
+        resubmission_allowed=campaign.resubmission_allowed,
+        max_resubmissions=campaign.max_resubmissions,
+        questions_snapshot=questions_snapshot,
+        posters_snapshot=posters_snapshot,
+        qr_token_snapshot=qr_token_snapshot,
+        created_by=UUID(current_user.id),
+    )
+    db.add(version)
+
+    # Update campaign status
     campaign.status = CampaignStatus.PUBLISHED
     campaign.published_at = func.now()
+
     await db.commit()
     await db.refresh(campaign)
 
@@ -388,3 +496,74 @@ async def delete_campaign(
 
     await db.delete(campaign)
     await db.commit()
+
+
+# =============================================================================
+# Campaign Version Endpoints
+# =============================================================================
+
+@router.get("/{campaign_id}/versions", response_model=List[CampaignVersionResponse], summary="List campaign versions")
+async def list_campaign_versions(
+    campaign_id: UUID,
+    current_user: CurrentUser = Depends(require_permission(Permission.VIEW_CAMPAIGN_VERSIONS)),
+    db: AsyncSession = Depends(get_db),
+):
+    """List all versions for a campaign."""
+    result = await db.execute(select(Campaign).where(Campaign.id == campaign_id))
+    campaign = result.scalar_one_or_none()
+
+    if not campaign:
+        raise HTTPException(status_code=404, detail="Campaign not found")
+
+    if current_user.role.value != "super_admin" and campaign.creator_id != UUID(current_user.id):
+        raise HTTPException(status_code=403, detail="Not authorized to view this campaign")
+
+    result = await db.execute(
+        select(CampaignVersion)
+        .where(CampaignVersion.campaign_id == campaign_id)
+        .order_by(CampaignVersion.version_number.desc())
+    )
+    versions = result.scalars().all()
+
+    return [CampaignVersionResponse.model_validate(v) for v in versions]
+
+
+@router.get("/{campaign_id}/versions/{version_number}", response_model=CampaignVersionDetail, summary="Get campaign version detail")
+async def get_campaign_version(
+    campaign_id: UUID,
+    version_number: int,
+    current_user: CurrentUser = Depends(require_permission(Permission.VIEW_CAMPAIGN_VERSIONS)),
+    db: AsyncSession = Depends(get_db),
+):
+    """Get detailed snapshot of a specific campaign version."""
+    result = await db.execute(select(Campaign).where(Campaign.id == campaign_id))
+    campaign = result.scalar_one_or_none()
+
+    if not campaign:
+        raise HTTPException(status_code=404, detail="Campaign not found")
+
+    if current_user.role.value != "super_admin" and campaign.creator_id != UUID(current_user.id):
+        raise HTTPException(status_code=403, detail="Not authorized to view this campaign")
+
+    result = await db.execute(
+        select(CampaignVersion).where(
+            CampaignVersion.campaign_id == campaign_id,
+            CampaignVersion.version_number == version_number,
+        )
+    )
+    version = result.scalar_one_or_none()
+
+    if not version:
+        raise HTTPException(status_code=404, detail="Version not found")
+
+    # Check if this is the current version
+    latest_version_result = await db.execute(
+        select(func.max(CampaignVersion.version_number)).where(CampaignVersion.campaign_id == campaign_id)
+    )
+    latest_version = latest_version_result.scalar() or 0
+    is_current = (version.version_number == latest_version)
+
+    response = CampaignVersionDetail.model_validate(version)
+    response.is_current = is_current
+
+    return response

@@ -721,6 +721,7 @@ class SubmissionAnswerRequest(BaseSchema):
 
 class SubmissionCreate(BaseSchema):
     campaign_token: str
+    email: str = Field(..., min_length=1, max_length=255)
     answers: List[SubmissionAnswerRequest]
     time_taken_seconds: Optional[int] = None
 
@@ -1098,6 +1099,115 @@ class WebImageSourceResponse(WebImageSourceBase, IDMixin, TimestampMixin):
     approved_by: Optional[UUID] = None
     approved_at: Optional[datetime] = None
     expires_at: Optional[datetime] = None
+
+
+# =============================================================================
+# Campaign Version Schemas
+# =============================================================================
+
+class CampaignVersionBase(BaseSchema):
+    version_number: int = Field(..., ge=1)
+
+
+class CampaignVersionCreate(CampaignVersionBase):
+    pass
+
+
+class CampaignVersionResponse(CampaignVersionBase, IDMixin, TimestampMixin):
+    campaign_id: UUID
+    created_by: UUID
+    questions_count: int = 0
+    posters_count: int = 0
+    is_current: bool = False
+
+
+class CampaignVersionDetail(CampaignVersionResponse):
+    title: str
+    description: Optional[str] = None
+    theme: str
+    theme_context: Optional[str] = None
+    mathematics_categories: List[str]
+    target_grade: Optional[str] = None
+    language: str
+    number_of_questions: int
+    difficulty_level: int
+    mixed_difficulty: bool
+    duration_minutes: Optional[int] = None
+    submission_deadline: Optional[datetime] = None
+    marks_per_question: int
+    instructions: Optional[str] = None
+    negative_marking: bool
+    hints_enabled: bool
+    explanations_enabled: bool
+    questions_snapshot: List[dict]
+    posters_snapshot: List[dict]
+    qr_token_snapshot: Optional[str] = None
+
+
+# =============================================================================
+# Student Session Schemas
+# =============================================================================
+
+class StudentSessionStatus(str, Enum):
+    ACTIVE = "active"
+    SUBMITTED = "submitted"
+    GRADED = "graded"
+    ABANDONED = "abandoned"
+
+
+class StudentSessionBase(BaseSchema):
+    campaign_id: UUID
+    campaign_version_id: Optional[UUID] = None
+    attempt_number: int = Field(..., ge=1)
+
+
+class StudentSessionCreate(StudentSessionBase):
+    pass
+
+
+class StudentSessionUpdate(BaseSchema):
+    current_answers: Optional[Dict[str, Any]] = None
+    status: Optional[StudentSessionStatus] = None
+    time_spent_seconds: Optional[int] = Field(None, ge=0)
+
+
+class StudentSessionResponse(StudentSessionBase, IDMixin, TimestampMixin):
+    student_id: UUID
+    status: StudentSessionStatus
+    started_at: datetime
+    submitted_at: Optional[datetime] = None
+    time_spent_seconds: Optional[int] = None
+    ip_address: Optional[str] = None
+
+
+class StudentSessionDetail(StudentSessionResponse):
+    current_answers: Dict[str, Any]
+
+
+# =============================================================================
+# Manual Grade Schemas
+# =============================================================================
+
+class ManualGradeBase(BaseSchema):
+    original_marks: int = Field(..., ge=0)
+    adjusted_marks: int = Field(..., ge=0)
+    reason: str = Field(..., min_length=1, max_length=1000)
+
+
+class ManualGradeCreate(ManualGradeBase):
+    submission_id: UUID
+    question_id: UUID
+
+
+class ManualGradeUpdate(BaseSchema):
+    adjusted_marks: Optional[int] = Field(None, ge=0)
+    reason: Optional[str] = Field(None, min_length=1, max_length=1000)
+
+
+class ManualGradeResponse(ManualGradeBase, IDMixin, TimestampMixin):
+    submission_id: UUID
+    question_id: UUID
+    graded_by: UUID
 
 
 # =============================================================================

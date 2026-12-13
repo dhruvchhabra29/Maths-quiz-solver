@@ -14,6 +14,7 @@ psycopg2-binary==2.9.9
 
 # Authentication & Security
 python-jose[cryptography]==3.3.0
+cryptography==43.0.1
 passlib[argon2]==1.7.4
 python-multipart==0.0.6
 bcrypt==4.1.2
@@ -26,8 +27,6 @@ tenacity==8.2.3
 
 # Mathematical Validation
 sympy==1.12
-decimal==1.4  # Built-in, but explicit for clarity
-fractions==0.1  # Built-in
 
 # Poster Generation & LaTeX
 pylatex==1.4.2
@@ -51,6 +50,9 @@ python-slugify==8.0.4
 
 # Background Tasks
 apscheduler==3.10.4
+
+# Redis (for persistent token revocation and rate limiting)
+redis==5.0.1
 
 # Testing
 pytest==8.2.1

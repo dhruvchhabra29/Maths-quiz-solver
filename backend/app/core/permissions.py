@@ -9,7 +9,7 @@ from functools import wraps
 from fastapi import HTTPException, status, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.security import verify_token
+from app.core.security import verify_token_with_revocation
 from app.core.config import get_settings
 
 
@@ -44,6 +44,7 @@ class Permission(str, Enum):
     CLOSE_CAMPAIGN = "close_campaign"
     ARCHIVE_CAMPAIGN = "archive_campaign"
     DUPLICATE_CAMPAIGN = "duplicate_campaign"
+    VIEW_CAMPAIGN_VERSIONS = "view_campaign_versions"
 
     # Questions
     GENERATE_QUESTIONS = "generate_questions"
@@ -68,6 +69,7 @@ class Permission(str, Enum):
     VIEW_SUBMISSIONS = "view_submissions"
     EXPORT_SUBMISSIONS = "export_submissions"
     VIEW_LEADERBOARD = "view_leaderboard"
+    MANUAL_GRADE = "manual_grade"
 
     # Analytics
     VIEW_ANALYTICS = "view_analytics"
@@ -78,6 +80,7 @@ class Permission(str, Enum):
     SUBMIT_ANSWERS = "submit_answers"
     VIEW_OWN_SUBMISSION = "view_own_submission"
     VIEW_OWN_RESULTS = "view_own_results"
+    MANAGE_STUDENT_SESSION = "manage_student_session"
 
 
 # Role-Permission Mapping
@@ -98,6 +101,7 @@ ROLE_PERMISSIONS: dict[Role, Set[Permission]] = {
         Permission.CLOSE_CAMPAIGN,
         Permission.ARCHIVE_CAMPAIGN,
         Permission.DUPLICATE_CAMPAIGN,
+        Permission.VIEW_CAMPAIGN_VERSIONS,
         Permission.GENERATE_QUESTIONS,
         Permission.EDIT_QUESTIONS,
         Permission.APPROVE_QUESTIONS,
@@ -114,6 +118,7 @@ ROLE_PERMISSIONS: dict[Role, Set[Permission]] = {
         Permission.VIEW_SUBMISSIONS,
         Permission.EXPORT_SUBMISSIONS,
         Permission.VIEW_LEADERBOARD,
+        Permission.MANUAL_GRADE,
         Permission.VIEW_ANALYTICS,
         Permission.EXPORT_ANALYTICS,
     },
@@ -125,6 +130,7 @@ ROLE_PERMISSIONS: dict[Role, Set[Permission]] = {
         Permission.CLOSE_CAMPAIGN,
         Permission.ARCHIVE_CAMPAIGN,
         Permission.DUPLICATE_CAMPAIGN,
+        Permission.VIEW_CAMPAIGN_VERSIONS,
         Permission.GENERATE_QUESTIONS,
         Permission.EDIT_QUESTIONS,
         Permission.APPROVE_QUESTIONS,
@@ -141,6 +147,7 @@ ROLE_PERMISSIONS: dict[Role, Set[Permission]] = {
         Permission.VIEW_SUBMISSIONS,
         Permission.EXPORT_SUBMISSIONS,
         Permission.VIEW_LEADERBOARD,
+        Permission.MANUAL_GRADE,
         Permission.VIEW_ANALYTICS,
         Permission.EXPORT_ANALYTICS,
     },
@@ -152,6 +159,7 @@ ROLE_PERMISSIONS: dict[Role, Set[Permission]] = {
         Permission.CLOSE_CAMPAIGN,
         Permission.ARCHIVE_CAMPAIGN,
         Permission.DUPLICATE_CAMPAIGN,
+        Permission.VIEW_CAMPAIGN_VERSIONS,
         Permission.GENERATE_QUESTIONS,
         Permission.EDIT_QUESTIONS,
         Permission.APPROVE_QUESTIONS,
@@ -167,6 +175,7 @@ ROLE_PERMISSIONS: dict[Role, Set[Permission]] = {
         Permission.VIEW_SUBMISSIONS,
         Permission.EXPORT_SUBMISSIONS,
         Permission.VIEW_LEADERBOARD,
+        Permission.MANUAL_GRADE,
         Permission.VIEW_ANALYTICS,
         Permission.EXPORT_ANALYTICS,
     },
@@ -175,6 +184,7 @@ ROLE_PERMISSIONS: dict[Role, Set[Permission]] = {
         Permission.SUBMIT_ANSWERS,
         Permission.VIEW_OWN_SUBMISSION,
         Permission.VIEW_OWN_RESULTS,
+        Permission.MANAGE_STUDENT_SESSION,
     },
 }
 
@@ -253,7 +263,7 @@ def require_role(*roles: Role):
 # Placeholder for actual user retrieval from token
 async def get_current_user(token: str) -> CurrentUser:
     """Get current user from JWT token. To be implemented with actual DB lookup."""
-    payload = verify_token(token)
+    payload = verify_token_with_revocation(token)
     if not payload:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

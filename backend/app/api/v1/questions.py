@@ -307,15 +307,92 @@ async def get_question_versions(
     return [QuestionVersionResponse.model_validate(v) for v in versions]
 
 
-# Placeholder for AI generation endpoints - to be implemented in services
+# AI question generation endpoint
 @router.post("/generate", response_model=QuestionGenerationResponse, summary="Generate questions via AI")
 async def generate_questions(
     request: QuestionGenerationRequest,
     current_user: CurrentUser = Depends(require_permission(Permission.GENERATE_QUESTIONS)),
     db: AsyncSession = Depends(get_db),
 ):
-    """Generate questions using AI. Implementation in services/puzzle_generator.py"""
-    raise HTTPException(status_code=501, detail="Not implemented - see services/puzzle_generator.py")
+    """Generate questions using AI."""
+    # Get campaign
+    campaign_result = await db.execute(select(Campaign).where(Campaign.id == request.campaign_id))
+    campaign = campaign_result.scalar_one_or_none()
+
+    if not campaign:
+        raise HTTPException(status_code=404, detail="Campaign not found")
+
+    if current_user.role.value != "super_admin" and campaign.creator_id != UUID(current_user.id):
+        raise HTTPException(status_code=403, detail="Not authorized")
+
+    # Import AI orchestrator
+    from app.services.ai.orchestrator import AIOrchestrator
+    from app.services.ai.base import GenerationRequest
+
+    orchestrator = AIOrchestrator(db)
+
+    gen_request = GenerationRequest(
+        campaign_title=campaign.title,
+        theme=campaign.theme,
+        theme_context=campaign.theme_context,
+        mathematics_categories=campaign.mathematics_categories,
+        target_grade=campaign.target_grade,
+        language=campaign.language,
+        number_of_questions=campaign.number_of_questions,
+        difficulty_level=campaign.difficulty_level,
+        mixed_difficulty=campaign.mixed_difficulty,
+        marks_per_question=campaign.marks_per_question,
+        instructions=campaign.instructions,
+        question_types=campaign.question_types or ["numeric", "multiple_choice"],
+        custom_prompt=request.custom_prompt,
+        regenerate_question_numbers=request.specific_question_numbers,
+    )
+
+    try:
+        result = await orchestrator.generate_questions(
+            request=gen_request,
+            user_id=UUID(current_user.id),
+            campaign_id=request.campaign_id,
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"AI generation failed: {str(e)}")
+
+    # Save questions to database
+    from app.models import Question, QuestionStatus
+    question_responses = []
+    for i, q_data in enumerate(result.questions):
+        question = Question(
+            campaign_id=request.campaign_id,
+            question_number=q_data.get("question_number", i + 1),
+            category=q_data.get("category", "General"),
+            difficulty=q_data.get("difficulty", campaign.difficulty_level),
+            question_type=QuestionType(q_data.get("question_type", "numeric")),
+            question_text=q_data.get("question", ""),
+            question_data=q_data.get("question_data", {}),
+            correct_answer=q_data.get("correct_answer", ""),
+            answer_type=AnswerType(q_data.get("answer_type", "integer")),
+            solution_steps=q_data.get("solution_steps", []),
+            explanation=q_data.get("explanation"),
+            marks=q_data.get("marks", campaign.marks_per_question),
+            status=QuestionStatus.PENDING,
+            generated_by_provider=result.provider_used,
+            generated_by_model=result.model_used,
+            generation_prompt_hash=orchestrator._hash_prompt(gen_request),
+        )
+        db.add(question)
+        await db.flush()
+
+        question_responses.append(QuestionResponse.model_validate(question))
+
+    await db.commit()
+
+    return QuestionGenerationResponse(
+        questions=question_responses,
+        ai_request_id=result.ai_request_id,
+        provider_used=result.provider_used,
+        model_used=result.model_used,
+        validation_results=result.validation_results,
+    )
 
 
 @router.post("/validate", response_model=List[ValidationResult], summary="Validate question mathematically")
@@ -324,8 +401,28 @@ async def validate_question(
     current_user: CurrentUser = Depends(require_permission(Permission.GENERATE_QUESTIONS)),
     db: AsyncSession = Depends(get_db),
 ):
-    """Validate a question mathematically. Implementation in services/math_validator.py"""
-    raise HTTPException(status_code=501, detail="Not implemented - see services/math_validator.py")
+    """Validate a question mathematically."""
+    from app.services.math_validator import MathValidator
+
+    validator = MathValidator()
+
+    question_dict = {
+        "question_number": 0,
+        "category": "validation",
+        "difficulty": 5,
+        "question_type": "numeric",
+        "question": request.question_text,
+        "correct_answer": request.correct_answer,
+        "answer_type": request.answer_type.value,
+        "solution_steps": request.solution_steps,
+        "explanation": "",
+        "marks": 5,
+        "question_data": request.question_data.model_dump() if request.question_data else {},
+    }
+
+    result = validator.validate_question(question_dict)
+
+    return [result]
 
 
 # Import func for timestamps

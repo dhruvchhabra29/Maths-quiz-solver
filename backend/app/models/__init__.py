@@ -291,6 +291,8 @@ class Campaign(Base):
     qr_token: Mapped[Optional["QRToken"]] = relationship("QRToken", back_populates="campaign", uselist=False, cascade="all, delete-orphan")
     submissions: Mapped[List["Submission"]] = relationship("Submission", back_populates="campaign")
     ai_requests: Mapped[List["AIRequest"]] = relationship("AIRequest", back_populates="campaign")
+    versions: Mapped[List["CampaignVersion"]] = relationship("CampaignVersion", back_populates="campaign", cascade="all, delete-orphan", order_by="CampaignVersion.version_number")
+    student_sessions: Mapped[List["StudentSession"]] = relationship("StudentSession", back_populates="campaign")
 
 
 class Theme(Base):
@@ -814,7 +816,128 @@ class AuditLog(Base):
     user: Mapped[Optional["User"]] = relationship("User", back_populates="audit_logs")
 
 
-class SystemSetting(Base):
+class CampaignVersion(Base):
+    """Immutable snapshots of published campaigns for reproducibility."""
+    __tablename__ = "campaign_versions"
+    __table_args__ = (
+        UniqueConstraint("campaign_id", "version_number", name="uq_campaign_version"),
+        Index("ix_campaign_versions_campaign", "campaign_id"),
+        Index("ix_campaign_versions_created", "created_at"),
+    )
+
+    id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True, default=uuid4)
+    campaign_id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("campaigns.id", ondelete="CASCADE"), nullable=False, index=True)
+    version_number: Mapped[int] = mapped_column(Integer, nullable=False)
+
+    # Snapshot of campaign data at time of publishing
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    theme: Mapped[str] = mapped_column(String(255), nullable=False)
+    theme_context: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    mathematics_categories: Mapped[List[str]] = mapped_column(JSON, default=list, nullable=False)
+    target_grade: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    language: Mapped[str] = mapped_column(String(10), default="en", nullable=False)
+    number_of_questions: Mapped[int] = mapped_column(Integer, nullable=False)
+    difficulty_level: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    mixed_difficulty: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    duration_minutes: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    submission_deadline: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    marks_per_question: Mapped[int] = mapped_column(Integer, default=5, nullable=False)
+    instructions: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    min_marks: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    max_marks: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    question_types: Mapped[List[str]] = mapped_column(JSON, default=list, nullable=False)
+    negative_marking: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    calculator_allowed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    hints_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    explanations_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    random_question_order: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    random_answer_order: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    resubmission_allowed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    max_resubmissions: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+
+    # Snapshot of questions at publish time
+    questions_snapshot: Mapped[List[dict]] = mapped_column(JSON, default=list, nullable=False)
+
+    # Snapshot of poster configs
+    posters_snapshot: Mapped[List[dict]] = mapped_column(JSON, default=list, nullable=False)
+
+    # QR token at time of publishing
+    qr_token_snapshot: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+
+    created_by: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+
+    # Relationships
+    campaign: Mapped["Campaign"] = relationship("Campaign", backref="versions")
+    creator: Mapped["User"] = relationship("User")
+
+
+class StudentSession(Base):
+    """Student participation sessions with attempt tracking."""
+    __tablename__ = "student_sessions"
+    __table_args__ = (
+        UniqueConstraint("campaign_id", "student_id", "attempt_number", name="uq_session_attempt"),
+        Index("ix_student_sessions_campaign_student", "campaign_id", "student_id"),
+        Index("ix_student_sessions_status", "status"),
+        Index("ix_student_sessions_started", "started_at"),
+    )
+
+    id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True, default=uuid4)
+    campaign_id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("campaigns.id", ondelete="CASCADE"), nullable=False, index=True)
+    student_id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("students.id", ondelete="CASCADE"), nullable=False, index=True)
+    campaign_version_id: Mapped[Optional[UUID]] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("campaign_versions.id", ondelete="SET NULL"), nullable=True)
+    attempt_number: Mapped[int] = mapped_column(Integer, nullable=False)
+
+    status: Mapped[str] = mapped_column(String(20), default="active", nullable=False)  # active, submitted, graded, abandoned
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+    submitted_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    time_spent_seconds: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    ip_address: Mapped[Optional[str]] = mapped_column(String(45), nullable=True)
+    user_agent: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+    # Answers in progress (for auto-save)
+    current_answers: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc), nullable=False)
+
+    # Relationships
+    campaign: Mapped["Campaign"] = relationship("Campaign")
+    student: Mapped["Student"] = relationship("Student")
+    campaign_version: Mapped[Optional["CampaignVersion"]] = relationship("CampaignVersion")
+
+
+class ManualGrade(Base):
+    """Manual grading overrides by teachers."""
+    __tablename__ = "manual_grades"
+    __table_args__ = (
+        UniqueConstraint("submission_id", "question_id", name="uq_manual_grade"),
+        Index("ix_manual_grades_grader", "graded_by"),
+    )
+
+    id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True, default=uuid4)
+    submission_id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("submissions.id", ondelete="CASCADE"), nullable=False, index=True)
+    question_id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("questions.id", ondelete="CASCADE"), nullable=False)
+    graded_by: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+
+    original_marks: Mapped[int] = mapped_column(Integer, nullable=False)
+    adjusted_marks: Mapped[int] = mapped_column(Integer, nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc), nullable=False)
+
+    # Relationships
+    submission: Mapped["Submission"] = relationship("Submission")
+    question: Mapped["Question"] = relationship("Question")
+    grader: Mapped["User"] = relationship("User")
+
+
+# ===== Add to Campaign model =====
+# Add after the existing relationships in Campaign class:
+#    versions: Mapped[List["CampaignVersion"]] = relationship("CampaignVersion", back_populates="campaign", cascade="all, delete-orphan", order_by="CampaignVersion.version_number")
+#    student_sessions: Mapped[List["StudentSession"]] = relationship("StudentSession", back_populates="campaign")
     """Non-secret system configurations."""
     __tablename__ = "system_settings"
     __table_args__ = (

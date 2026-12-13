@@ -4,10 +4,12 @@ ThemeMath Backend - AI Configuration API Routes
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
+from typing import Optional
 from uuid import UUID
 
 from app.core.config import get_settings
 from app.core.database import get_db
+from app.core.encryption import encrypt, decrypt, is_configured
 from app.core.permissions import CurrentUser, Permission, get_current_user, require_permission
 from app.models import AIRequest, AIProvider, AIRequestStatus, SystemSetting
 from app.schemas import (
@@ -22,6 +24,13 @@ from app.schemas import (
 router = APIRouter()
 settings = get_settings()
 
+# Settings whose values are sensitive and must be encrypted at rest.
+_SENSITIVE_SETTING_KEYS = {
+    "openrouter_api_key",
+    "anthropic_api_key",
+    "smtp_password",
+}
+
 
 @router.get("/config", response_model=AIConfigResponse, summary="Get AI configuration")
 async def get_ai_config(
@@ -30,12 +39,8 @@ async def get_ai_config(
 ):
     """Get current AI provider configuration."""
     # Get settings from database
-    openrouter_key = await db.scalar(
-        select(SystemSetting.value).where(SystemSetting.key == "openrouter_api_key")
-    )
-    anthropic_key = await db.scalar(
-        select(SystemSetting.value).where(SystemSetting.key == "anthropic_api_key")
-    )
+    openrouter_key = await _read_setting_async(db, "openrouter_api_key")
+    anthropic_key = await _read_setting_async(db, "anthropic_api_key")
 
     openrouter_model = await db.scalar(
         select(SystemSetting.value).where(SystemSetting.key == "openrouter_model")
@@ -128,8 +133,21 @@ async def test_ai_provider(
     current_user: CurrentUser = Depends(require_permission(Permission.MANAGE_AI_PROVIDERS)),
     db: AsyncSession = Depends(get_db),
 ):
-    """Test AI provider connection. Implementation in services/ai/"""
-    raise HTTPException(status_code=501, detail="Not implemented - see services/ai/")
+    """Test AI provider connection."""
+    from app.services.ai.orchestrator import AIOrchestrator
+
+    orchestrator = AIOrchestrator(db)
+
+    result = await orchestrator.test_provider(request.provider, request.model)
+
+    return AITestResponse(
+        success=result.get("success", False),
+        provider=request.provider,
+        model=result.get("model", request.model or ""),
+        response_time_ms=result.get("response_time_ms", 0),
+        test_response="Connection successful" if result.get("success") else None,
+        error=result.get("error"),
+    )
 
 
 @router.get("/usage", response_model=list[AIUsageStats], summary="Get AI usage statistics")
@@ -206,7 +224,15 @@ async def get_ai_requests(
 
 
 async def upsert_setting(db: AsyncSession, key: str, value: str):
-    """Upsert a system setting."""
+    """Upsert a system setting, encrypting sensitive values at rest."""
+    if key in _SENSITIVE_SETTING_KEYS:
+        if not is_configured():
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="ENCRYPTION_KEY is not configured; cannot store sensitive settings",
+            )
+        value = encrypt(value)
+
     result = await db.execute(select(SystemSetting).where(SystemSetting.key == key))
     setting = result.scalar_one_or_none()
 
@@ -216,6 +242,28 @@ async def upsert_setting(db: AsyncSession, key: str, value: str):
     else:
         setting = SystemSetting(key=key, value=value, value_type="string")
         db.add(setting)
+
+
+async def _read_setting_async(db: AsyncSession, key: str) -> Optional[str]:
+    """Read and decrypt a system setting value."""
+    result = await db.execute(select(SystemSetting).where(SystemSetting.key == key))
+    setting = result.scalar_one_or_none()
+    if not setting:
+        return None
+    value = setting.value
+    if key in _SENSITIVE_SETTING_KEYS and value:
+        if not is_configured():
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="ENCRYPTION_KEY is not configured; cannot read sensitive settings",
+            )
+        try:
+            return decrypt(value)
+        except ValueError:
+            # If decryption fails, the value may be plaintext (migrated from before encryption)
+            # Return it as-is but log a warning. In production, re-encrypt on next write.
+            return value
+    return value
 
 
 def mask_secret(secret: str | None, visible_chars: int = 4) -> str | None:

@@ -167,7 +167,7 @@ async def export_qr_code(
     current_user: CurrentUser = Depends(require_permission(Permission.VIEW_QR_MANAGEMENT)),
     db: AsyncSession = Depends(get_db),
 ):
-    """Export QR code as PNG or SVG. Implementation in services/qr_generator.py"""
+    """Export QR code as PNG or SVG."""
     # Verify campaign access
     campaign_result = await db.execute(select(Campaign).where(Campaign.id == export_request.campaign_id))
     campaign = campaign_result.scalar_one_or_none()
@@ -185,7 +185,35 @@ async def export_qr_code(
     if not qr_token:
         raise HTTPException(status_code=404, detail="QR token not found")
 
-    raise HTTPException(status_code=501, detail="Not implemented - see services/qr_generator.py")
+    from app.services.qr_generator import QRCodeGenerator
+
+    generator = QRCodeGenerator()
+
+    qr_url = f"{settings.QR_CODE_BASE_URL}/{qr_token.token}"
+
+    if export_request.format == "svg":
+        img_bytes = generator.generate_qr_bytes(
+            data=qr_url,
+            format="SVG",
+            size=export_request.size,
+            border=export_request.border,
+            error_correction=export_request.error_correction,
+        )
+        return {"format": "svg", "data": img_bytes.decode("utf-8"), "token": qr_token.token}
+    else:
+        img_bytes = generator.generate_qr_bytes(
+            data=qr_url,
+            format="PNG",
+            size=export_request.size,
+            border=export_request.border,
+            error_correction=export_request.error_correction,
+        )
+        import base64
+        return {
+            "format": "png",
+            "data": base64.b64encode(img_bytes).decode("utf-8"),
+            "token": qr_token.token,
+        }
 
 
 @router.get("/validate/{token}", summary="Validate QR token (public endpoint)")

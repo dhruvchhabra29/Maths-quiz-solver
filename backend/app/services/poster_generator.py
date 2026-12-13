@@ -121,6 +121,11 @@ class PosterGenerator:
         if poster.show_puzzle_preview and poster.puzzle_preview_data:
             puzzle_preview_data = poster.puzzle_preview_data
 
+        # Escape all user-controlled content for LaTeX
+        safe_description = self._escape_latex(campaign.description or "")
+        safe_instructions = self._escape_latex(campaign.instructions or "")
+        safe_footer = self._escape_latex(poster.footer_text or f"Organized by {settings.INSTITUTION_NAME}")
+
         context = {
             "poster": poster,
             "campaign": campaign,
@@ -130,7 +135,7 @@ class PosterGenerator:
             "institution_logo": settings.INSTITUTION_LOGO_URL,
             "color_palette": poster.color_palette or self._get_default_palette(),
             "typography": poster.typography or self._get_default_typography(),
-            "footer_text": poster.footer_text or f"Organized by {settings.INSTITUTION_NAME}",
+            "footer_text": safe_footer,
             "print_size": poster.print_size.value,
             "custom_width": poster.custom_width_mm,
             "custom_height": poster.custom_height_mm,
@@ -143,6 +148,9 @@ class PosterGenerator:
             "background_attribution": poster.background_attribution,
             "puzzle_preview_data": puzzle_preview_data,
             "show_puzzle_preview": poster.show_puzzle_preview,
+            # Escaped content for LaTeX templates
+            "safe_description": safe_description,
+            "safe_instructions": safe_instructions,
         }
 
         return context
@@ -413,7 +421,7 @@ class PosterGenerator:
     \vspace{1.5cm}
 
     \begin{tcolorbox}[colback=light, colframe=primary, width=0.9\textwidth]
-        {{ campaign.description | safe }}
+        {{ safe_description }}
     \end{tcolorbox}
 
     \vspace{1cm}
@@ -490,7 +498,7 @@ class PosterGenerator:
 \end{center}
 
 \begin{tcolorbox}[colback=light, colframe=primary, width=\textwidth]
-    {{ campaign.instructions | safe }}
+    {{ safe_instructions }}
 \end{tcolorbox}
 
 \vspace{1cm}

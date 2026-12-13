@@ -9,7 +9,7 @@ from uuid import UUID
 
 from app.core.database import get_db
 from app.core.permissions import CurrentUser, Permission, get_current_user, require_permission
-from app.models import Poster, PosterMode, PosterTemplate, Campaign, CampaignStatus
+from app.models import Poster, PosterMode, PosterTemplate, Campaign, CampaignStatus, Question, QuestionStatus
 from app.schemas import (
     PosterCreate,
     PosterUpdate,
@@ -137,14 +137,49 @@ async def export_poster(
     current_user: CurrentUser = Depends(require_permission(Permission.EXPORT_POSTERS)),
     db: AsyncSession = Depends(get_db),
 ):
-    """Export poster in specified format. Implementation in services/poster_generator.py"""
+    """Export poster in specified format."""
     result = await db.execute(select(Poster).where(Poster.id == poster_id))
     poster = result.scalar_one_or_none()
 
     if not poster:
         raise HTTPException(status_code=404, detail="Poster not found")
 
-    raise HTTPException(status_code=501, detail="Not implemented - see services/poster_generator.py")
+    # Check campaign access
+    campaign_result = await db.execute(select(Campaign).where(Campaign.id == poster.campaign_id))
+    campaign = campaign_result.scalar_one_or_none()
+
+    if current_user.role.value != "super_admin" and campaign.creator_id != UUID(current_user.id):
+        raise HTTPException(status_code=403, detail="Not authorized")
+
+    from app.services.poster_generator import PosterGenerator
+
+    generator = PosterGenerator()
+
+    # Load questions for the campaign
+    questions_result = await db.execute(
+        select(Question).where(
+            Question.campaign_id == poster.campaign_id,
+            Question.status == QuestionStatus.APPROVED,
+        )
+    )
+    questions = questions_result.scalars().all()
+
+    # Generate poster
+    results = generator.generate_poster(
+        poster=poster,
+        campaign=campaign,
+        questions=questions,
+        qr_code_path=poster.pdf_path,  # Use existing QR path if available
+    )
+
+    if export_request.format == PosterFormat.PDF:
+        return {"format": "pdf", "path": results.get("pdf_path"), "download_url": f"/posters/{poster_id}/export/pdf"}
+    elif export_request.format == PosterFormat.PNG:
+        return {"format": "png", "path": results.get("png_path"), "download_url": f"/posters/{poster_id}/export/png"}
+    elif export_request.format == PosterFormat.LATEX:
+        return {"format": "latex", "source": results.get("latex"), "path": results.get("latex_path")}
+    else:
+        return {"format": "svg", "path": results.get("svg_path")}
 
 
 @router.delete("/{poster_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Delete poster")
