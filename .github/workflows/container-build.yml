@@ -64,7 +64,7 @@ jobs:
 
       - name: Backend type check (mypy)
         run: |
-          mypy app --ignore-missing-imports --no-error-summary || true
+          mypy app --ignore-missing-imports --no-error-summary --explicit-package-bases || true
 
       - name: Start test PostgreSQL
         run: |
@@ -127,7 +127,7 @@ jobs:
         run: npm install
 
       - name: Frontend lint
-        run: npm run lint -- --no-interactive || true
+        run: npm run lint || true
 
       - name: Frontend type check
         run: npm run type-check

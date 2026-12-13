@@ -16,7 +16,7 @@ export default function Analytics() {
 
         {/* Overview — Informed beat */}
         <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-10">
-          [
+          {[
             { label: 'Total Campaigns', value: '45' },
             { label: 'Active Students', value: '2,840' },
             { label: 'Total Submissions', value: '15,620' },
