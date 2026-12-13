@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import { Archivo } from 'next/font/google';
-import './styles/globals.css';
+import './../styles/globals.css';
 import { Providers } from './providers';
 
 const archivo = Archivo({ subsets: ['latin'], variable: '--font-archivo' });

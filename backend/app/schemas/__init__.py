@@ -961,15 +961,8 @@ class PaginationParams(BaseSchema):
     sort_by: Optional[str] = None
     sort_order: Literal["asc", "desc"] = "desc"
 
-
-# Forward references resolution
-UserResponse.model_rebuild()
-QuestionGenerationResponse.model_rebuild()
-PuzzleConfigResponse.model_rebuild()
-PuzzleTemplateResponse.model_rebuild()
-WebImageSourceResponse.model_rebuild()
-
-
+# =============================================================================
+# Pagination
 # =============================================================================
 # Puzzle Configuration Schemas
 # =============================================================================
@@ -1208,6 +1201,14 @@ class ManualGradeResponse(ManualGradeBase, IDMixin, TimestampMixin):
     submission_id: UUID
     question_id: UUID
     graded_by: UUID
+
+
+# Forward references resolution - call after all models are defined
+UserResponse.model_rebuild()
+QuestionGenerationResponse.model_rebuild()
+PuzzleConfigResponse.model_rebuild()
+PuzzleTemplateResponse.model_rebuild()
+WebImageSourceResponse.model_rebuild()
 
 
 # =============================================================================
