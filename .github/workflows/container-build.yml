@@ -227,6 +227,11 @@ jobs:
         run: |
           mkdir -p /tmp/thememath-test/{postgres,posters,qr_codes,uploads,logs,config,backups,exports}
           chmod 777 /tmp/thememath-test
+          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql postgresql-contrib
+          sudo systemctl start postgresql
+          sudo -u postgres psql -c "CREATE USER thememath WITH PASSWORD 'testpass';" 2>/dev/null || true
+          sudo -u postgres psql -c "CREATE DATABASE thememath OWNER thememath;" 2>/dev/null || true
+          sudo -u postgres psql -c "GRANT ALL PRIVILEGES ON DATABASE thememath TO thememath;" 2>/dev/null || true
           echo "Test data directory created"
 
       - name: Start container with persistent storage
