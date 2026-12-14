@@ -226,6 +226,7 @@ jobs:
       - name: Set up test environment
         run: |
           mkdir -p /tmp/thememath-test/{postgres,posters,qr_codes,uploads,logs,config,backups,exports}
+          chmod 777 /tmp/thememath-test
           echo "Test data directory created"
 
       - name: Start container with persistent storage
