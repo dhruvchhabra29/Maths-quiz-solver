@@ -16,7 +16,7 @@ RUN apt-get update && apt-get install -y \
     && rm -rf /var/lib/apt/lists/*
 
 COPY frontend/package.json frontend/package-lock.json* ./
-RUN npm ci --omit=dev --legacy-peer-deps 2>/dev/null || npm ci --legacy-peer-deps
+RUN npm ci --legacy-peer-deps
 
 COPY frontend/ ./
 RUN npm run build
