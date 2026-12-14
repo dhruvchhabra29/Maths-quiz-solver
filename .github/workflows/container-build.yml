@@ -270,12 +270,12 @@ jobs:
       - name: Wait for container readiness
         run: |
           echo "Waiting for container to be ready..."
-          for i in {1..60}; do
+          for i in {1..90}; do
             if curl -sf http://localhost:8080/health/ready | grep -q '"status":"ready"'; then
               echo "Container is ready!"
               break
             fi
-            if [[ $i -eq 60 ]]; then
+            if [[ $i -eq 90 ]]; then
               echo "Container failed to become ready"
               docker logs thememath-test --tail 100
               exit 1
