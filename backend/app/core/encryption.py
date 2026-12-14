@@ -89,11 +89,8 @@ def decrypt(ciphertext_b64: str) -> str:
     if not re.match(r'^[A-Za-z0-9\-_]+={0,2}$', ciphertext_b64):
         raise ValueError("Invalid ciphertext encoding") from None
 
-    try:
-        plaintext = fernet.decrypt(ciphertext_b64.encode("ascii"))
-        return plaintext.decode("utf-8")
-    except Exception:
-        raise ValueError("Authentication failed")
+    plaintext = fernet.decrypt(ciphertext_b64.encode("ascii"))
+    return plaintext.decode("utf-8")
 
 def is_configured() -> bool:
     """Return True if ENCRYPTION_KEY is configured and Fernet is available."""
