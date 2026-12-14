@@ -93,7 +93,7 @@ def decrypt(ciphertext_b64: str) -> str:
         plaintext = fernet.decrypt(ciphertext_b64.encode("ascii"))
         return plaintext.decode("utf-8")
     except Exception:
-        raise ValueError("Authentication failed: tampered ciphertext detected")
+        raise ValueError("Authentication failed")
 
 def is_configured() -> bool:
     """Return True if ENCRYPTION_KEY is configured and Fernet is available."""
