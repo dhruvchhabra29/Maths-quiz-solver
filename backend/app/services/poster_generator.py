@@ -22,9 +22,10 @@ class PosterGenerator:
     """Generates posters from templates."""
 
     def __init__(self):
-        self.template_dir = Path(settings.LATEX_TEMPLATE_DIR)
-        self.output_dir = Path(settings.POSTER_OUTPUT_DIR)
-        self.qr_dir = Path(settings.POSTER_QR_DIR)
+        self.settings = get_settings()
+        self.template_dir = Path(self.settings.LATEX_TEMPLATE_DIR)
+        self.output_dir = Path(self.settings.POSTER_OUTPUT_DIR)
+        self.qr_dir = Path(self.settings.POSTER_QR_DIR)
 
         # Create directories
         self.template_dir.mkdir(parents=True, exist_ok=True)

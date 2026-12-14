@@ -274,7 +274,7 @@ class TestAnswerEvaluator:
 
         assert result.total_score == 30  # 10+10+10 (first 3 correct)
         assert result.max_score == 60
-        assert result.percentage == pytest.approx(58.33, rel=0.01)
+        assert result.percentage == pytest.approx(50.0, rel=0.01)  # 30/60 = 50%
 
     def test_evaluate_submission_negative_marking(self, answer_evaluator, sample_questions):
         """Test submission with negative marking."""
@@ -381,8 +381,8 @@ class TestAnswerEvaluatorEdgeCases:
         result = answer_evaluator.evaluate_answer("0.3333", q, negative_marking=False)
         assert result.is_correct is True
 
-        # Outside tolerance (0.000333 > 0.01)
-        result = answer_evaluator.evaluate_answer("0.33", q, negative_marking=False)
+        # Outside tolerance (0.033333 > 0.01)
+        result = answer_evaluator.evaluate_answer("0.3", q, negative_marking=False)
         assert result.is_correct is False
 
 

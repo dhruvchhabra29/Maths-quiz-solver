@@ -283,29 +283,21 @@ class EmailService:
             return False
 
         try:
-            if self.smtp_use_ssl:
-                await aiosmtplib.connect(
-                    hostname=self.smtp_host,
-                    port=self.smtp_port,
-                    username=self.smtp_username,
-                    password=self.smtp_password,
-                    use_tls=True,
-                )
-            elif self.smtp_use_tls:
-                await aiosmtplib.connect(
-                    hostname=self.smtp_host,
-                    port=self.smtp_port,
-                    username=self.smtp_username,
-                    password=self.smtp_password,
-                    start_tls=True,
-                )
-            else:
-                await aiosmtplib.connect(
-                    hostname=self.smtp_host,
-                    port=self.smtp_port,
-                    username=self.smtp_username,
-                    password=self.smtp_password,
-                )
+            # Send a minimal test message to verify connection
+            message = MIMEText("Connection test")
+            message["Subject"] = "Connection Test"
+            message["From"] = self.from_email
+            message["To"] = self.from_email
+
+            await aiosmtplib.send(
+                message,
+                hostname=self.smtp_host,
+                port=self.smtp_port,
+                username=self.smtp_username,
+                password=self.smtp_password,
+                use_tls=self.smtp_use_ssl,
+                start_tls=self.smtp_use_tls,
+            )
             return True
         except Exception as e:
             logger.error(f"SMTP connection test failed: {e}")

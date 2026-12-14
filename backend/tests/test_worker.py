@@ -196,8 +196,7 @@ class TestWorkerIntegration:
         worker.running = True
 
         async def check_shutdown():
-            if shutdown_event.is_set():
-                worker.running = False
+            worker.running = not shutdown_event.is_set()
 
         worker.process_jobs = check_shutdown
 
