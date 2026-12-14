@@ -93,7 +93,7 @@ def decrypt(ciphertext_b64: str) -> str:
         return plaintext.decode("utf-8")
     except Exception:
         # Valid base64 but Fernet rejected it → ciphertext was tampered with
-        raise ValueError("Authentication failed") from None
+        raise ValueError("Authentication failed")
 
 def is_configured() -> bool:
     """Return True if ENCRYPTION_KEY is configured and Fernet is available."""
