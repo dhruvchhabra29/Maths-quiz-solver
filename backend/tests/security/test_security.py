@@ -216,22 +216,19 @@ class TestRateLimiting:
     """Test rate limiting logic."""
 
     def test_rate_limit_allows_within_window(self):
-        from app.main import _check_rate_limit
-        from collections import deque
-        import app.main as main_module
+        from app.core.rate_limit import check_rate_limit as _check_rate_limit, _rate_limit_clients
 
         # Reset the store
-        main_module._rate_limit_clients.clear()
+        _rate_limit_clients.clear()
 
         client_id = "test-client-1"
         for _ in range(5):
             assert _check_rate_limit(client_id) is True
 
     def test_rate_limit_blocks_excess(self):
-        from app.main import _check_rate_limit
-        import app.main as main_module
+        from app.core.rate_limit import check_rate_limit as _check_rate_limit, _rate_limit_clients
 
-        main_module._rate_limit_clients.clear()
+        _rate_limit_clients.clear()
         client_id = "test-client-2"
 
         # Default limit is 100

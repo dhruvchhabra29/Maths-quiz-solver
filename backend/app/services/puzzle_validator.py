@@ -119,9 +119,9 @@ class PuzzleValidator:
             else:
                 errors.append("Provided solution is invalid")
                 details["solution_valid"] = False
-        else:
+        elif not errors:
+            # Only try to solve if there are no givens errors
             details["has_solution"] = False
-            # Try to solve
             solved = self._solve_sudoku(grid, size, subgrid_size)
             if solved:
                 details["solvable"] = True
@@ -129,6 +129,9 @@ class PuzzleValidator:
             else:
                 errors.append("Puzzle is unsolvable")
                 details["solvable"] = False
+        else:
+            details["has_solution"] = False
+            details["solvable"] = False
 
         # Check givens count for difficulty
         min_givens = config.grid_config.get("min_givens", 17) if config else 17

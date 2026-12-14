@@ -53,9 +53,13 @@ class MathValidator:
                 depth -= 1
         if depth != 0:
             raise ValueError("Unbalanced parentheses")
-        # Reject invalid operator sequences (e.g., "++", "+*", "*/") but not "**" (power)
+        # Reject invalid operator sequences with optional whitespace
+        # (e.g., "++", "+ +", "+*", "+ *", "*/", "* /") but not "**" (power)
         import re
-        if re.search(r'\+\+|--|\+\*|-\+|-\*|\*/|/\*', expr_str):
+        compact = re.sub(r'\s+', '', expr_str)
+        # Replace ** (power operator) with placeholder before checking
+        temp = compact.replace('**', 'POW')
+        if re.search(r'[\+\-\*/]{2,}', temp):
             raise ValueError("Invalid expression: consecutive operators")
         return parse_expr(expr_str, transformations=self.transformations)
 
@@ -247,42 +251,40 @@ class MathValidator:
         # For numeric answers, try to evaluate the last step
         if answer_type in [AnswerType.INTEGER, AnswerType.DECIMAL, AnswerType.FRACTION]:
             last_step = steps[-1].strip()
-            # Look for arithmetic expressions in the last step
+            # Look for arithmetic expressions and numbers in the last step
             expressions = re.findall(r'[\d\.\s\+\-\*/\(\)]+', last_step)
-            for expr_str in expressions:
+            
+            # Check the LAST meaningful expression/number (most likely the answer)
+            last_val = None
+            for expr_str in reversed(expressions):
                 expr_str = expr_str.strip()
                 if not expr_str:
                     continue
-                # Check if it's a standalone number (no operators)
                 if not any(op in expr_str for op in ['+', '-', '*', '/']):
+                    # Standalone number
                     try:
-                        standalone_val = float(expr_str)
-                        expected = self._parse_answer_value(correct_answer, answer_type)
-                        if expected is not None and abs(standalone_val - float(expected)) > 0.01:
-                            return ParsedAnswer(
-                                value=None,
-                                answer_type=answer_type,
-                                is_valid=False,
-                                error=f"Solution step result {standalone_val} doesn't match answer {correct_answer}",
-                            )
+                        last_val = float(expr_str)
+                        break
                     except (ValueError, TypeError):
-                        pass
-                    continue
-                # Has operators, evaluate it
-                try:
-                    expr = self._safe_parse_expr(expr_str)
-                    result = expr.evalf()
-                    expected = self._parse_answer_value(correct_answer, answer_type)
-                    if expected is not None:
-                        if abs(float(result) - float(expected)) > 0.01:
-                            return ParsedAnswer(
-                                value=None,
-                                answer_type=answer_type,
-                                is_valid=False,
-                                error=f"Solution step result {result} doesn't match answer {correct_answer}",
-                            )
-                except Exception:
-                    pass
+                        continue
+                else:
+                    # Has operators, evaluate it
+                    try:
+                        expr = self._safe_parse_expr(expr_str)
+                        last_val = float(expr.evalf())
+                        break
+                    except Exception:
+                        continue
+            
+            if last_val is not None:
+                expected = self._parse_answer_value(correct_answer, answer_type)
+                if expected is not None and abs(last_val - float(expected)) > 0.01:
+                    return ParsedAnswer(
+                        value=None,
+                        answer_type=answer_type,
+                        is_valid=False,
+                        error=f"Solution step result {last_val} doesn't match answer {correct_answer}",
+                    )
 
         return ParsedAnswer(value=True, answer_type=AnswerType.TEXT, is_valid=True)
 
@@ -393,9 +395,10 @@ class MathValidator:
                 return False
 
             if answer_type in [AnswerType.INTEGER, AnswerType.DECIMAL, AnswerType.FRACTION]:
-                student_val = float(student_parsed.value)
-                correct_val = float(correct_parsed.value)
-                return abs(student_val - correct_val) < tolerance
+                from decimal import Decimal
+                student_val = Decimal(str(student_parsed.value))
+                correct_val = Decimal(str(correct_parsed.value))
+                return abs(student_val - correct_val) < Decimal(str(tolerance))
 
             elif answer_type == AnswerType.EXPRESSION:
                 # Symbolic comparison

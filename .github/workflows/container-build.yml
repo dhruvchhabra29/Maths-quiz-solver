@@ -55,7 +55,8 @@ jobs:
       - name: Install system dependencies
         run: |
           sudo apt-get update && sudo apt-get install -y \
-            gcc g++ make libpq-dev postgresql-client
+            gcc g++ make libpq-dev postgresql-client \
+            texlive-latex-base poppler-utils
 
       - name: Install backend dependencies
         run: |

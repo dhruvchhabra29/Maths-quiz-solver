@@ -29,27 +29,7 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 # Rate limiting stores (in production, use Redis)
-_rate_limit_clients: Dict[str, deque] = defaultdict(deque)
-
-
-def _check_rate_limit(client_id: str) -> bool:
-    """Check if a client has exceeded the rate limit."""
-    if not settings.RATE_LIMIT_ENABLED:
-        return True
-    now = time.time()
-    window = settings.RATE_LIMIT_WINDOW_SECONDS
-    max_requests = settings.RATE_LIMIT_REQUESTS
-
-    client_times = _rate_limit_clients[client_id]
-    # Remove old entries outside the window
-    while client_times and client_times[0] < now - window:
-        client_times.popleft()
-
-    if len(client_times) >= max_requests:
-        return False
-
-    client_times.append(now)
-    return True
+from app.core.rate_limit import check_rate_limit as _check_rate_limit, _rate_limit_clients
 
 
 @asynccontextmanager
@@ -92,7 +72,11 @@ app.add_middleware(
 @app.middleware("http")
 async def rate_limit_middleware(request: Request, call_next):
     client_id = request.client.host if request.client else "unknown"
-    if not _check_rate_limit(client_id):
+    if not _check_rate_limit(
+        client_id,
+        max_requests=settings.RATE_LIMIT_REQUESTS,
+        window_seconds=settings.RATE_LIMIT_WINDOW_SECONDS,
+    ):
         return JSONResponse(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             content={"detail": "Rate limit exceeded", "error_code": "RATE_LIMIT_EXCEEDED"},

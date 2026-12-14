@@ -65,12 +65,12 @@ def kenken_question():
     cages = [
         {"cells": [[0, 0], [0, 1]], "target": 3, "operation": "+"},
         {"cells": [[0, 2], [1, 2]], "target": 2, "operation": "÷"},
-        {"cells": [[0, 3], [1, 3]], "target": 3, "operation": "+"},
-        {"cells": [[1, 0], [2, 0]], "target": 4, "operation": "+"},
-        {"cells": [[1, 1], [2, 1]], "target": 3, "operation": "+"},
+        {"cells": [[0, 3], [1, 3]], "target": 7, "operation": "+"},
+        {"cells": [[1, 0], [2, 0]], "target": 7, "operation": "+"},
+        {"cells": [[1, 1], [2, 1]], "target": 4, "operation": "+"},
         {"cells": [[2, 2], [2, 3]], "target": 2, "operation": "÷"},
-        {"cells": [[3, 0], [3, 1]], "target": 4, "operation": "+"},
-        {"cells": [[3, 2], [3, 3]], "target": 3, "operation": "+"},
+        {"cells": [[3, 0], [3, 1]], "target": 6, "operation": "+"},
+        {"cells": [[3, 2], [3, 3]], "target": 4, "operation": "+"},
     ]
     
     solution = [
@@ -411,7 +411,7 @@ class TestNonogramValidator:
             [1, 0, 0, 1],
         ]
         clues = {
-            "rows": [[2], [3], [1, 1]],
+            "rows": [[2, 1], [3], [1, 1]],
             "cols": [[1, 1], [2], [1], [3]],
         }
         

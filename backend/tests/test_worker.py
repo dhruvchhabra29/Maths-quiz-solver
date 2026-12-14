@@ -48,10 +48,10 @@ class TestBackgroundWorker:
         # Mock sleep to avoid 5-second delay
         with patch('asyncio.sleep', new_callable=AsyncMock):
             task = asyncio.create_task(worker.start())
-            await asyncio.sleep(0.1)
+            await asyncio.sleep(0)  # Yield control to let task start
+            await task  # Wait for task to complete
 
         assert worker.running is False
-        await task
 
     @pytest.mark.asyncio
     async def test_process_jobs_calls_cleanup(self, worker):
@@ -72,7 +72,7 @@ class TestBackgroundWorker:
         """Test cleanup removes old files."""
         temp_dir = tmp_path / "thememath"
         temp_dir.mkdir()
-        
+
         # Create old file
         old_file = temp_dir / "old.txt"
         old_file.write_text("old")
@@ -80,44 +80,36 @@ class TestBackgroundWorker:
         import os
         old_time = (datetime.now(timezone.utc).timestamp() - 100000)
         os.utime(old_file, (old_time, old_time))
-        
+
         # Create new file
         new_file = temp_dir / "new.txt"
         new_file.write_text("new")
-        
+
         with patch('app.services.worker.settings') as mock_settings:
             mock_settings.TEMP_FILE_RETENTION_HOURS = 1
-            with patch('pathlib.Path', return_value=temp_dir) as mock_path:
-                mock_path.return_value = temp_dir
-                mock_path.return_value.exists.return_value = True
-                mock_path.return_value.iterdir.return_value = [old_file, new_file]
-                mock_path.return_value.stat.return_value.st_mtime = old_time
-                
-                # Can't easily mock Path in this way, let's use a different approach
-                pass
+
+            await worker.cleanup_temp_files(temp_dir)
+
+            # Old file should be removed, new file should remain
+            assert not old_file.exists()
+            assert new_file.exists()
 
     @pytest.mark.asyncio
     async def test_cleanup_temp_files_keeps_recent(self, worker, tmp_path):
         """Test cleanup keeps recent files."""
         temp_dir = tmp_path / "thememath"
         temp_dir.mkdir()
-        
+
         recent_file = temp_dir / "recent.txt"
         recent_file.write_text("recent")
-        
+
         with patch('app.services.worker.settings') as mock_settings:
             mock_settings.TEMP_FILE_RETENTION_HOURS = 24
-            with patch('pathlib.Path') as mock_path_class:
-                mock_path_class.return_value = temp_dir
-                mock_path_class.return_value.exists.return_value = True
-                mock_path_class.return_value.iterdir.return_value = [recent_file]
-                mock_stat = MagicMock()
-                mock_stat.st_mtime = datetime.now(timezone.utc).timestamp()
-                recent_file.stat = MagicMock(return_value=mock_stat)
-                
-                await worker.cleanup_temp_files()
-                
-                # File should not be deleted (recent)
+
+            await worker.cleanup_temp_files(temp_dir)
+
+            # File should not be deleted (recent)
+            assert recent_file.exists()
 
 
 class TestSignalHandling:
@@ -174,47 +166,48 @@ class TestWorkerIntegration:
     @pytest.mark.asyncio
     async def test_worker_loop_handles_exception(self, worker):
         """Test worker loop continues after exception."""
+        shutdown_event.clear()
         worker.running = True
         call_count = [0]
-        
+
         async def failing_process():
             call_count[0] += 1
             if call_count[0] == 1:
                 raise Exception("Test error")
             worker.running = False
-        
+
         worker.process_jobs = failing_process
-        
+
         with patch('asyncio.sleep', new_callable=AsyncMock) as mock_sleep:
-            mock_sleep.side_effect = [None, None]  # Allow two sleeps
-            
+            mock_sleep.side_effect = [None, None]
+
             try:
                 await worker.start()
             except:
                 pass
-        
+
         # Should have attempted twice (first failed, second succeeded)
         assert call_count[0] >= 1
 
     @pytest.mark.asyncio
     async def test_worker_respects_shutdown_event(self, worker):
         """Test worker stops when shutdown_event is set."""
-        worker.running = True
         shutdown_event.clear()
-        
+        worker.running = True
+
         async def check_shutdown():
             if shutdown_event.is_set():
                 worker.running = False
-        
-        worker.process_jobs = check_shutdown
-        
-        # Set shutdown event
-        shutdown_event.set()
 
-        await worker.start()
+        worker.process_jobs = check_shutdown
+
+        # Start worker, then set shutdown event from another task
+        task = asyncio.create_task(worker.start())
+        await asyncio.sleep(0)  # Let worker start loop
+        shutdown_event.set()  # Signal shutdown
+        await task
 
         assert worker.running is False
-        shutdown_event.clear()
 
 
 if __name__ == "__main__":

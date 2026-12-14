@@ -7,6 +7,8 @@ import logging
 import signal
 import sys
 from datetime import datetime, timezone
+from pathlib import Path
+from typing import Optional
 
 from app.core.database import async_session_maker
 from app.core.config import get_settings
@@ -53,12 +55,12 @@ class BackgroundWorker:
         # For now, perform maintenance tasks
         await self.cleanup_temp_files()
 
-    async def cleanup_temp_files(self):
+    async def cleanup_temp_files(self, temp_dir: Optional[Path] = None):
         """Clean up temporary files older than retention period."""
         import os
-        from pathlib import Path
 
-        temp_dir = Path("/tmp/thememath")
+        if temp_dir is None:
+            temp_dir = Path("/tmp/thememath")
         if not temp_dir.exists():
             return
 

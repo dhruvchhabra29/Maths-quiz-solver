@@ -22,7 +22,9 @@ class QRCodeGenerator:
     """Generates QR codes for campaigns."""
 
     def __init__(self):
-        self.output_dir = Path(settings.POSTER_QR_DIR)
+        from app.core.config import get_settings
+        self.settings = get_settings()
+        self.output_dir = Path(self.settings.POSTER_QR_DIR)
         self.output_dir.mkdir(parents=True, exist_ok=True)
 
         self.error_correction_map = {
@@ -105,9 +107,7 @@ class QRCodeGenerator:
         campaign_id: str,
     ) -> Dict[str, str]:
         """Generate QR code for a campaign in multiple formats."""
-        from app.core.config import get_settings
-        settings = get_settings()
-        qr_url = f"{settings.QR_CODE_BASE_URL}/{campaign_token}"
+        qr_url = f"{self.settings.QR_CODE_BASE_URL}/{campaign_token}"
 
         # Generate filenames
         base_name = f"campaign_{campaign_id}"
@@ -118,17 +118,17 @@ class QRCodeGenerator:
         png_path = self.save_qr_png(
             qr_url,
             png_filename,
-            size=settings.QR_CODE_SIZE,
-            border=settings.QR_CODE_BORDER,
-            error_correction=settings.QR_CODE_ERROR_CORRECTION,
+            size=self.settings.QR_CODE_SIZE,
+            border=self.settings.QR_CODE_BORDER,
+            error_correction=self.settings.QR_CODE_ERROR_CORRECTION,
         )
 
         svg_path = self.save_qr_svg(
             qr_url,
             svg_filename,
-            size=settings.QR_CODE_SIZE,
-            border=settings.QR_CODE_BORDER,
-            error_correction=settings.QR_CODE_ERROR_CORRECTION,
+            size=self.settings.QR_CODE_SIZE,
+            border=self.settings.QR_CODE_BORDER,
+            error_correction=self.settings.QR_CODE_ERROR_CORRECTION,
         )
 
         return {

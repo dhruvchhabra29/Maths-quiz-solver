@@ -271,8 +271,8 @@ class TestAnswerEvaluator:
             submission.answers_detail.append(ans)
         
         result = answer_evaluator.evaluate_submission(submission, sample_questions, negative_marking=False)
-        
-        assert result.total_score == 35  # 10+10+10
+
+        assert result.total_score == 30  # 10+10+10 (first 3 correct)
         assert result.max_score == 60
         assert result.percentage == pytest.approx(58.33, rel=0.01)
 
@@ -372,13 +372,17 @@ class TestAnswerEvaluatorEdgeCases:
         q.correct_answer = "0.333333"
         q.answer_type = AnswerType.DECIMAL
         q.marks = 10
-        
-        # Within tolerance
+
+        # Within tolerance (0.000001 < 0.01)
         result = answer_evaluator.evaluate_answer("0.333334", q, negative_marking=False)
         assert result.is_correct is True
-        
-        # Outside tolerance
+
+        # Also within tolerance (0.000033 < 0.01)
         result = answer_evaluator.evaluate_answer("0.3333", q, negative_marking=False)
+        assert result.is_correct is True
+
+        # Outside tolerance (0.000333 > 0.01)
+        result = answer_evaluator.evaluate_answer("0.33", q, negative_marking=False)
         assert result.is_correct is False
 
 

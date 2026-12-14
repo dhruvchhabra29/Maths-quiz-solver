@@ -122,8 +122,7 @@ class PosterGenerator:
             puzzle_preview_data = poster.puzzle_preview_data
 
         # Escape all user-controlled content for LaTeX
-        from app.core.config import get_settings as _get_settings
-        _settings = _get_settings()
+        _settings = get_settings()
         safe_description = self._escape_latex(campaign.description or "")
         safe_instructions = self._escape_latex(campaign.instructions or "")
         safe_footer = self._escape_latex(poster.footer_text or f"Organized by {_settings.INSTITUTION_NAME}")
