@@ -245,7 +245,7 @@ jobs:
             -v /tmp/thememath-test:/data/thememath \
             -e ENVIRONMENT=test \
             -e DEBUG=true \
-            -e SECRET_KEY="test-secret-key-for-testing-only-32chars" \
+            -e SECRET_KEY="test-secret-key-for-testing-only-32chars-test-secret-key-for-testing-only-32chars" \
             -e CSRF_SECRET_KEY="test-csrf-secret-key-for-testing-32chars" \
             -e ENCRYPTION_KEY="test-encryption-key-32chars-long" \
             -e DATABASE_URL="postgresql://thememath:testpass@127.0.0.1:5432/thememath" \
@@ -405,7 +405,7 @@ jobs:
             -v /tmp/thememath-test:/data/thememath \
             -e ENVIRONMENT=test \
             -e DEBUG=true \
-            -e SECRET_KEY="test-secret-key-for-testing-only-32chars" \
+            -e SECRET_KEY="test-secret-key-for-testing-only-32chars-test-secret-key-for-testing-only-32chars" \
             -e CSRF_SECRET_KEY="test-csrf-secret-key-for-testing-32chars" \
             -e ENCRYPTION_KEY="test-encryption-key-32chars-long" \
             -e DATABASE_URL="postgresql://thememath:testpass@127.0.0.1:5432/thememath" \
