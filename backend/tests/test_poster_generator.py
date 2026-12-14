@@ -183,9 +183,17 @@ class TestPosterGenerator:
         """Test built-in template fallback."""
         # Make get_template raise exception
         with patch.object(poster_generator.jinja_env, 'get_template', side_effect=Exception("Not found")):
-            context = {}
+            context = {
+                "color_palette": poster_generator._get_default_palette(),
+                "campaign": sample_campaign,
+                "questions": [],
+                "safe_description": "",
+                "safe_instructions": "",
+                "footer_text": "",
+                "qr_code_path": None,
+            }
             result = poster_generator._render_latex(sample_poster, context)
-            
+
             assert "\\documentclass" in result
             assert sample_campaign.title in result
 

@@ -92,9 +92,8 @@ def decrypt(ciphertext_b64: str) -> str:
     try:
         plaintext = fernet.decrypt(ciphertext_b64.encode("ascii"))
         return plaintext.decode("utf-8")
-    except InvalidToken:
+    except Exception:
         raise ValueError("Authentication failed") from None
-
 
 def is_configured() -> bool:
     """Return True if ENCRYPTION_KEY is configured and Fernet is available."""
