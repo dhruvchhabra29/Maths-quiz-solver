@@ -185,7 +185,7 @@ jobs:
             type=raw,value=test
             type=sha
           flavor: |
-            suffix=-latest,on=latest
+            suffix=-latest
 
       - name: Build and push test Docker image
         id: build
@@ -555,7 +555,7 @@ jobs:
             type=ref,event=pr
             type=semver,pattern=v{{version}}
           flavor: |
-            suffix=-latest,on=latest
+            suffix=-latest
 
       - name: Build and push Docker image
         id: build
