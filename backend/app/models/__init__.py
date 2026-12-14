@@ -938,8 +938,9 @@ class ManualGrade(Base):
 # Add after the existing relationships in Campaign class:
 #    versions: Mapped[List["CampaignVersion"]] = relationship("CampaignVersion", back_populates="campaign", cascade="all, delete-orphan", order_by="CampaignVersion.version_number")
 #    student_sessions: Mapped[List["StudentSession"]] = relationship("StudentSession", back_populates="campaign")
-    """Non-secret system configurations."""
-    __tablename__ = "system_settings"
+    class SystemSetting(Base):
+        """Non-secret system configurations."""
+        __tablename__ = "system_settings"
     __table_args__ = (
         UniqueConstraint("key", name="uq_system_setting_key"),
     )
