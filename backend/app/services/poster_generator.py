@@ -455,9 +455,9 @@ class PosterGenerator:
     \begin{minipage}{0.45\textwidth}
         \centering
         {% if qr_code_path %}
-        \includegraphics[width=8cm]{{{{ qr_code_path }}}}
+        \includegraphics[width=8cm]{{ '{' + qr_code_path + '}' }}
         {% else %}
-        \qrcode[height=8cm]{{{{ campaign.qr_url }}}}
+        \qrcode[height=8cm]{{ '{' + campaign.qr_url + '}' }}
         {% endif %}
         \vspace{0.5cm}
         \small Scan to Participate
@@ -527,9 +527,9 @@ class PosterGenerator:
     \textbf{Submission QR Code:}
     \vspace{0.5cm}
     {% if qr_code_path %}
-    \includegraphics[width=6cm]{{{{ qr_code_path }}}}
+    \includegraphics[width=6cm]{{ '{' + qr_code_path + '}' }}
     {% else %}
-    \qrcode[height=6cm]{{{{ campaign.qr_url }}}}
+    \qrcode[height=6cm]{{ '{' + campaign.qr_url + '}' }}
     {% endif %}
 </center>
 

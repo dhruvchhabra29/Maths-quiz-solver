@@ -92,15 +92,8 @@ def decrypt(ciphertext_b64: str) -> str:
     try:
         plaintext = fernet.decrypt(ciphertext_b64.encode("ascii"))
         return plaintext.decode("utf-8")
-    except Exception as exc:
-        # Distinguish between invalid base64 encoding and valid base64
-        # with invalid HMAC (tampered ciphertext)
-        import base64
-        try:
-            base64.urlsafe_b64decode(ciphertext_b64.encode("ascii") + b"==")
-        except Exception:
-            raise ValueError("Invalid ciphertext encoding") from None
-        raise ValueError("Authentication failed") from exc
+    except InvalidToken:
+        raise ValueError("Authentication failed") from None
 
 
 def is_configured() -> bool:
