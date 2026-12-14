@@ -100,9 +100,7 @@ def decrypt(ciphertext_b64: str) -> str:
             base64.urlsafe_b64decode(ciphertext_b64.encode("ascii") + b"==")
         except Exception:
             raise ValueError("Invalid ciphertext encoding") from None
-        raise ValueError(
-            "Authentication failed: ciphertext may have been tampered with"
-        ) from exc
+        raise ValueError("Authentication failed") from exc
 
 
 def is_configured() -> bool:

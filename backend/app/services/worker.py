@@ -47,6 +47,7 @@ class BackgroundWorker:
                 logger.error(f"Worker error: {e}")
                 await asyncio.sleep(10)
 
+        self.running = False
         logger.info("Background worker stopped")
 
     async def process_jobs(self):
