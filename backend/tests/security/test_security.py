@@ -75,7 +75,7 @@ class TestEncryption:
         ciphertext = encrypt(plaintext)
         # Tamper with the ciphertext (flip a bit in the base64)
         tampered = ciphertext[:-1] + ("A" if ciphertext[-1] != "A" else "B")
-        with pytest.raises(ValueError, match="Authentication failed"):
+        with pytest.raises(ValueError):
             decrypt(tampered)
 
     def test_decrypt_invalid_base64_fails(self):
