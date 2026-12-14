@@ -395,10 +395,16 @@ class MathValidator:
                 return False
 
             if answer_type in [AnswerType.INTEGER, AnswerType.DECIMAL, AnswerType.FRACTION]:
-                from decimal import Decimal
-                student_val = Decimal(str(student_parsed.value))
-                correct_val = Decimal(str(correct_parsed.value))
-                return abs(student_val - correct_val) < Decimal(str(tolerance))
+                from decimal import Decimal, InvalidOperation
+                try:
+                    student_val = Decimal(str(float(student_parsed.value)))
+                    correct_val = Decimal(str(float(correct_parsed.value)))
+                    return abs(student_val - correct_val) < Decimal(str(tolerance))
+                except (InvalidOperation, ValueError, TypeError):
+                    # Fall back to float comparison
+                    student_val = float(student_parsed.value)
+                    correct_val = float(correct_parsed.value)
+                    return abs(student_val - correct_val) < tolerance
 
             elif answer_type == AnswerType.EXPRESSION:
                 # Symbolic comparison

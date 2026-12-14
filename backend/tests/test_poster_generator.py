@@ -191,17 +191,21 @@ class TestPosterGenerator:
 
     @patch('app.services.poster_generator.subprocess.run')
     def test_compile_latex_to_pdf_success(self, mock_run, poster_generator, tmp_path):
-        """Test successful PDF compilation."""
+        """Test successful LaTeX to PDF compilation."""
         mock_result = MagicMock()
         mock_result.returncode = 0
         mock_run.return_value = mock_result
-        
+
         latex_path = tmp_path / "test.tex"
         latex_path.write_text("\\documentclass{article}\\begin{document}Test\\end{document}")
-        
-        pdf_path = poster_generator._compile_latex_to_pdf(latex_path)
-        
-        assert pdf_path == latex_path.with_suffix(".pdf")
+
+        # Create the expected PDF output (since pdflatex is mocked)
+        pdf_path = latex_path.with_suffix(".pdf")
+        pdf_path.write_bytes(b"%PDF-1.4 mock")
+
+        result = poster_generator._compile_latex_to_pdf(latex_path)
+
+        assert result == pdf_path
         assert mock_run.call_count == 2  # Run twice for references
 
     @patch('app.services.poster_generator.subprocess.run')

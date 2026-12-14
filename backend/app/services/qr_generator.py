@@ -22,7 +22,6 @@ class QRCodeGenerator:
     """Generates QR codes for campaigns."""
 
     def __init__(self):
-        from app.core.config import get_settings
         self.settings = get_settings()
         self.output_dir = Path(self.settings.POSTER_QR_DIR)
         self.output_dir.mkdir(parents=True, exist_ok=True)

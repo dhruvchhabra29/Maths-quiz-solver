@@ -122,7 +122,7 @@ class PosterGenerator:
             puzzle_preview_data = poster.puzzle_preview_data
 
         # Escape all user-controlled content for LaTeX
-        _settings = get_settings()
+        _settings = self.settings
         safe_description = self._escape_latex(campaign.description or "")
         safe_instructions = self._escape_latex(campaign.instructions or "")
         safe_footer = self._escape_latex(poster.footer_text or f"Organized by {_settings.INSTITUTION_NAME}")
@@ -182,14 +182,14 @@ class PosterGenerator:
             for _ in range(2):
                 result = subprocess.run(
                     [
-                        settings.LATEX_COMPILER,
+                        self.settings.LATEX_COMPILER,
                         "-interaction=nonstopmode",
                         "-output-directory", str(self.output_dir),
                         str(latex_path),
                     ],
                     capture_output=True,
                     text=True,
-                    timeout=settings.LATEX_COMPILE_TIMEOUT,
+                    timeout=self.settings.LATEX_COMPILE_TIMEOUT,
                 )
 
                 if result.returncode != 0:

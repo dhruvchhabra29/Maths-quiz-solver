@@ -140,19 +140,19 @@ class TestEmailService:
     @pytest.mark.asyncio
     async def test_test_connection_success(self, email_service):
         """Test SMTP connection test success."""
-        with patch('aiosmtplib.send', new_callable=AsyncMock) as mock_send:
-            mock_send.return_value = None
+        with patch('aiosmtplib.connect', new_callable=AsyncMock) as mock_connect:
+            mock_connect.return_value = None
 
             result = await email_service.test_connection()
 
             assert result is True
-            mock_send.assert_called_once()
+            mock_connect.assert_called_once()
 
     @pytest.mark.asyncio
     async def test_test_connection_failure(self, email_service):
         """Test SMTP connection test failure."""
-        with patch('aiosmtplib.send', new_callable=AsyncMock) as mock_send:
-            mock_send.side_effect = Exception("Connection refused")
+        with patch('aiosmtplib.connect', new_callable=AsyncMock) as mock_connect:
+            mock_connect.side_effect = Exception("Connection refused")
 
             result = await email_service.test_connection()
 
