@@ -333,6 +333,7 @@ async def start_student_session(
     session_data: StudentSessionCreate,
     email: str = Query(...),
     current_user: CurrentUser = Depends(require_permission(Permission.MANAGE_STUDENT_SESSION)),
+    http_request: Request = None,
     db: AsyncSession = Depends(get_db),
 ):
     """Start a new student session for a campaign."""
