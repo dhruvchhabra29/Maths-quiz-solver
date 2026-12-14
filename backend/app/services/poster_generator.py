@@ -304,8 +304,8 @@ class PosterGenerator:
 
         size = len(grid)
         cell_size = "8pt"
-        latex = r"\begin{tabular}{" + "|c" * size + "|}" + "\n"
-        latex += r"\hline" + "\n"
+        latex = r"\begin{tabular}{|" + "|c" * size + "|}" + "\\n"
+        latex += r"\hline" + "\\n"
 
         for i, row in enumerate(grid):
             cells = []
@@ -314,8 +314,8 @@ class PosterGenerator:
                     cells.append(r"\cellcolor{gray!20}")
                 else:
                     cells.append(str(val))
-            latex += " & ".join(cells) + r" \\" + "\n"
-            latex += r"\hline" + "\n"
+            latex += " & ".join(cells) + r" \\" + "\\n"
+            latex += r"\hline" + "\\n"
 
         latex += r"\end{tabular}"
         theme = getattr(question, 'theme_adaptation', {}).get('theme', 'Theme')
@@ -335,13 +335,13 @@ class PosterGenerator:
 
         size = len(grid)
         cell_size = "10pt"
-        latex = r"\begin{tabular}{" + "|c" * size + "|}" + "\n"
-        latex += r"\hline" + "\n"
+        latex = r"\begin{tabular}{|" + "|c" * size + "|}" + "\\n"
+        latex += r"\hline" + "\\n"
 
         for row in grid:
             cells = [str(val) if val != 0 else r"\cellcolor{gray!20}" for val in row]
-            latex += " & ".join(cells) + r" \\" + "\n"
-            latex += r"\hline" + "\n"
+            latex += " & ".join(cells) + r" \\" + "\\n"
+            latex += r"\hline" + "\\n"
 
         latex += r"\end{tabular}"
         magic_constant = question.question_data.get("magic_constant", "?")
@@ -408,9 +408,9 @@ class PosterGenerator:
 \usepackage{multicol}
 \usepackage{qrcode}
 
-\definecolor{primary}{HTML}{{ color_palette.primary[1:] }}
-\definecolor{secondary}{HTML}{{ color_palette.secondary[1:] }}
-\definecolor{accent}{HTML}{{ color_palette.accent[1:] }}
+\definecolor{primary}{HTML}{{ color_palette.primary }}
+\definecolor{secondary}{HTML}{{ color_palette.secondary }}
+\definecolor{accent}{HTML}{{ color_palette.accent }}
 
 \geometry{margin=2cm}
 \pagestyle{empty}
@@ -484,9 +484,9 @@ class PosterGenerator:
 \usepackage{multicol}
 \usepackage{qrcode}
 
-\definecolor{primary}{HTML}{{ color_palette.primary[1:] }}
-\definecolor{secondary}{HTML}{{ color_palette.secondary[1:] }}
-\definecolor{accent}{HTML}{{ color_palette.accent[1:] }}
+\definecolor{primary}{HTML}{{ color_palette.primary }}
+\definecolor{secondary}{HTML}{{ color_palette.secondary }}
+\definecolor{accent}{HTML}{{ color_palette.accent }}
 
 \geometry{margin=2cm}
 \pagestyle{empty}
@@ -510,7 +510,7 @@ class PosterGenerator:
 
 {% for q in questions %}
 \begin{tcolorbox}[colback=white, colframe=secondary, width=\textwidth, boxrule=1pt]
-    \textbf{Question {{ q.number }} ({{ q.marks }} marks) \hfill Difficulty: {{ q.difficulty }}/10 \hfill Category: {{ q.category }}}
+    \textbf{Question {{ q.number }} ({{ q.marks }} marks) \hfill Difficulty: {{ q.difficulty }}/10 \\hfill Category: {{ q.category }}}
     \vspace{0.3cm}
     {{ q.text }}
     \vspace{1cm}
@@ -542,7 +542,6 @@ class PosterGenerator:
 \end{center}
 \end{document}
 """
-
 
 def create_default_templates(template_dir: Path):
     """Create default LaTeX templates."""

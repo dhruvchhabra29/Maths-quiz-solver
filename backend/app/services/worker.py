@@ -35,7 +35,7 @@ class BackgroundWorker:
 
     async def start(self):
         """Start the worker loop."""
-        self.running = True
+        self.running = not shutdown_event.is_set()
         logger.info("Background worker started")
 
         while self.running and not shutdown_event.is_set():
